@@ -599,7 +599,7 @@ function route() {
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
   const titles = { '': 'Train', workout: 'Workout', history: 'History', session: 'Session', edit: 'Edit session', exercises: 'Exercises', exercise: 'Exercise', progress: 'Progress', programs: 'Programs', program: 'Edit program', settings: 'Settings' };
   $('#title').textContent = titles[name] || 'TrainLog';
-  $('#topaction').innerHTML = (name === 'session' || name === 'exercise' || name === 'program') ? `<button class="btn" data-act="back">Back</button>` : name === 'programs' ? `<button class="btn" data-act="new-prog">+ New</button>` : '';
+  $('#topaction').innerHTML = (name === 'session' || name === 'exercise' || name === 'program') ? `<button class="btn" data-act="back">Back</button>` : name === 'programs' ? `<button class="btn" data-act="new-prog">+ New</button>` : (name === 'workout' && S.active) ? `<span class="clock" id="clock" title="Total workout time">0:00</span>` : '';
   const key = name || 'home';
   view.innerHTML = (views[key] || views.home)(arg);
   window.scrollTo(0, 0);
@@ -613,8 +613,13 @@ function updateProgress() {
 }
 function tickElapsed() {
   clearInterval(tickElapsed.t);
-  const f = () => { const el = $('#elapsed'); if (!el || !S.active) return clearInterval(tickElapsed.t); const m = Math.floor((Date.now() - S.active.startedAt) / 60000); el.textContent = m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
-  f(); tickElapsed.t = setInterval(f, 15000);
+  const f = () => {
+    if (!S.active) return clearInterval(tickElapsed.t);
+    const s = Math.max(0, Math.floor((Date.now() - S.active.startedAt) / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+    const txt = (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
+    const el = $('#elapsed'), ck = $('#clock'); if (el) el.textContent = txt; if (ck) ck.textContent = txt;
+  };
+  f(); tickElapsed.t = setInterval(f, 1000);
 }
 window.addEventListener('hashchange', route);
 
