@@ -222,3 +222,10 @@ main > .muted, main > p.muted { color: var(--on-bg-muted, var(--muted)); }
 .dl { font-size: .74rem; font-weight: 700; } .dl.up { color: var(--done); } .dl.down { color: var(--warn); }
 .wprs { margin: 6px 0 0; padding-left: 18px; font-size: .92rem; }
 .recap .ws { text-align: left; }
+
+input[type=date], input[type=datetime-local] { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; min-height: 46px; text-align: left; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; }
+.bwform { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 10px 0; align-items: end; }
+.bwform > .field { min-width: 0; margin: 0; }
+.bwform > .btn { grid-column: 1 / -1; }
+.bwform input { min-height: 46px; box-sizing: border-box; }

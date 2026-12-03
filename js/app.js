@@ -447,8 +447,8 @@ function bodyweightCard() {
   const diff = latest && prev ? Math.round((latest.kg - prev.kg) * 10) / 10 : null;
   return `<div class="card"><div class="title">Bodyweight</div>
     <div class="muted">${latest ? `Latest: <b>${fmt(latest.kg)} kg</b> on ${fmtShort(latest.date + 'T12:00:00')}${diff != null ? ` (${diff > 0 ? '+' : ''}${diff} kg since the entry before)` : ''}` : 'No entries yet. Add your first below.'}</div>
-    <div class="row" style="margin:10px 0;flex-wrap:wrap;align-items:flex-end"><label class="field grow" style="min-width:110px"><span>Weight (kg)</span><input type="text" inputmode="decimal" id="bwkg" placeholder="e.g. 82.5"></label>
-      <label class="field grow" style="min-width:140px"><span>Date</span><input type="date" id="bwdate" value="${todayStr()}"></label><button class="btn primary" data-act="bw-add">Save</button></div>
+    <div class="bwform"><label class="field"><span>Weight (kg)</span><input type="text" inputmode="decimal" id="bwkg" placeholder="e.g. 82.5"></label>
+      <label class="field"><span>Date</span><input type="date" id="bwdate" value="${todayStr()}"></label><button class="btn primary" data-act="bw-add">Save</button></div>
     ${S.bw.length ? `${btnGroup('bw-range', Object.entries(RANGES).map(([k, v]) => [k, v[0]]), rg)}<div style="margin-top:10px">${lineChart(pts, 'kg')}</div>
     <details style="margin-top:8px"><summary>All entries (${S.bw.length})</summary><div class="scroll-x"><table><tbody>${[...S.bw].reverse().map(b => `<tr><td>${fmtShort(b.date + 'T12:00:00')}</td><td>${fmt(b.kg)} kg</td><td style="text-align:right"><button class="btn small ghost danger" data-act="bw-del" data-id="${b.id}" aria-label="Delete entry">Delete</button></td></tr>`).join('')}</tbody></table></div></details>` : ''}</div>`;
 }
