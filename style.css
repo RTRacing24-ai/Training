@@ -198,3 +198,17 @@ main > .muted, main > p.muted { color: var(--on-bg-muted, var(--muted)); }
 .cc-row > span { flex: 1; min-width: 110px; font-size: .95rem; }
 .cc-row input[type=color] { width: 46px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: none; cursor: pointer; }
 .cc-row input[type=range] { flex: 1; min-width: 140px; }
+
+.schemes { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; margin-top: 10px; }
+.scheme { border: 2px solid var(--line); border-radius: 14px; background: var(--surface); padding: 6px; cursor: pointer; font: inherit; color: var(--fg); text-align: center; }
+.scheme.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.scheme small { display: block; margin-top: 5px; font-size: .74rem; font-weight: 650; }
+.sc-prev { display: grid; grid-template-rows: 9px 1fr 8px; height: 62px; border-radius: 8px; overflow: hidden; background: var(--bgp); }
+.sc-prev i:first-child { background: var(--barp); } .sc-prev i:last-child { background: var(--tabp); }
+.sc-prev b { display: block; margin: 8px auto 0; width: 22px; height: 10px; border-radius: 6px; background: var(--accp); }
+.cc-strip { height: 38px; border-radius: 10px; border: 1px solid var(--line); margin-top: 10px; }
+.cc-stops { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.cc-stops .stop { position: relative; }
+.cc-stops .stop input[type=color] { width: 46px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: none; cursor: pointer; }
+.cc-stops .stop button { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: var(--danger); color: #fff; font-size: .75rem; line-height: 20px; padding: 0; cursor: pointer; }
+#bgimg { background-color: transparent; }

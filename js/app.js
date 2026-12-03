@@ -36,7 +36,8 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeM
 async function load() {
   const [ex, pr, se, bw] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions'), DB.all('bodyweight')]);
   S.bw = bw.sort((a, b) => a.date.localeCompare(b.date));
-  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', cBg: null, cBar: null, cTab: null, bgDim: 35, ...((await DB.getMeta('settings')) || {}) };
+  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', scheme: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, ...((await DB.getMeta('settings')) || {}) };
+  if (S.settings.cBg && !S.settings.bgStops?.length) S.settings.bgStops = [S.settings.cBg]; delete S.settings.cBg;
   S.bgimg = (await DB.getMeta('bgimage')) || null;
   S.exercises = new Map(ex.map(e => [e.id, e]));
   S.programs = pr.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -694,12 +695,26 @@ function syncCard() {
 
 
 // ---------- appearance (device setting, not synced)
+const SCHEMES = [
+  { id: 'mint', name: 'Mint', accent: 'mint', p: ['#f0faf6', '#087f5b', '#ffffff', '#22c997'] },
+  { id: 'ocean', name: 'Ocean', accent: 'ocean', p: ['#f2f6fd', '#1a4fbd', '#ffffff', '#4c8dff'] },
+  { id: 'sunset', name: 'Sunset', accent: 'sunset', p: ['#fff7f0', '#c4470a', '#ffffff', '#ff8a3d'] },
+  { id: 'violet', name: 'Violet', accent: 'violet', p: ['#f6f3ff', '#5b2fc9', '#ffffff', '#9b72ff'] },
+  { id: 'rose', name: 'Rose', accent: 'rose', p: ['#fff5f7', '#bf123f', '#ffffff', '#ff4d7d'] },
+  { id: 'aurora', name: 'Aurora', accent: 'mint', theme: 'dark', bg: ['#0f766e', '#4338ca', '#7e22ce'], ang: 160, bar: '#0b1026', tab: '#0b1026', acc: '#2dd4bf' },
+  { id: 'neon', name: 'Neon night', accent: 'rose', theme: 'dark', bg: ['#1e1b4b', '#581c87', '#be185d'], ang: 150, bar: '#111827', tab: '#111827', acc: '#f472b6' },
+  { id: 'forest', name: 'Forest', accent: 'mint', theme: 'dark', bg: ['#14532d', '#166534', '#365314'], ang: 160, bar: '#052e16', tab: '#052e16', acc: '#86efac' },
+  { id: 'sunrise', name: 'Sunrise', accent: 'sunset', theme: 'light', bg: ['#fde68a', '#fdba74', '#f9a8d4'], ang: 160, bar: '#ea580c', tab: '#fff7ed', acc: '#ea580c' },
+  { id: 'lagoon', name: 'Lagoon', accent: 'ocean', theme: 'light', bg: ['#a5f3fc', '#bfdbfe', '#ddd6fe'], ang: 150, bar: '#0e7490', tab: '#ecfeff', acc: '#0e7490' },
+  { id: 'candy', name: 'Candy', accent: 'rose', theme: 'light', bg: ['#fbcfe8', '#fde68a', '#a5f3fc'], ang: 135, bar: '#db2777', tab: '#fdf2f8', acc: '#db2777' },
+];
+for (const s of SCHEMES) if (!s.p) s.p = [`linear-gradient(${s.ang}deg,${s.bg.join(',')})`, s.bar, s.tab, s.acc];
 const ACCENTS = [['mint', 'Mint', '#22c997'], ['ocean', 'Ocean', '#4c8dff'], ['sunset', 'Sunset', '#ff8a3d'], ['violet', 'Violet', '#9b72ff'], ['rose', 'Rose', '#ff4d7d']];
 function applyTheme() {
   const t = S.settings.theme || 'auto', a = S.settings.accent || 'mint', r = document.documentElement;
   if (t === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', t);
   r.setAttribute('data-accent', a);
-  const cs = { theme: t, accent: a, bg: S.settings.cBg, bar: S.settings.cBar, tab: S.settings.cTab };
+  const cs = { theme: t, accent: a, bgs: S.settings.bgStops, ang: S.settings.bgAng, bar: S.settings.cBar, tab: S.settings.cTab, acc: S.settings.cAcc };
   try { localStorage.setItem('trainlog-theme', JSON.stringify(cs)); } catch { }
   try { window.tlColors?.(cs); } catch { }
   applyBgImage();
@@ -708,10 +723,15 @@ function applyTheme() {
 }
 function applyBgImage() {
   const el = document.getElementById('bgimg'); if (!el) return;
-  if (!S.bgimg) { el.style.backgroundImage = ''; return; }
-  const bg = (getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#ffffff'), n = parseInt(bg.slice(1), 16) || 0xffffff;
-  const al = Math.max(0, Math.min(90, S.settings.bgDim ?? 35)) / 100, col = `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${al})`;
-  el.style.backgroundImage = `linear-gradient(${col},${col}),url("${S.bgimg}")`;
+  const cs = { bgs: S.settings.bgStops, ang: S.settings.bgAng }, fill = window.tlFill ? window.tlFill(cs) : '', layers = [];
+  if (S.bgimg) {
+    const bg = (getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#ffffff'), n = parseInt(bg.slice(1), 16) || 0xffffff;
+    const al = Math.max(0, Math.min(90, S.settings.bgDim ?? 35)) / 100, col = `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${al})`;
+    layers.push(`linear-gradient(${col},${col})`, `url("${S.bgimg}")`);
+  }
+  if (fill) layers.push(fill);
+  el.style.backgroundImage = layers.join(',');
+  el.style.backgroundSize = S.bgimg ? 'auto, cover' + (fill ? ', auto' : '') : 'auto';
 }
 let setSaveT; const saveSettingsSoon = () => { clearTimeout(setSaveT); setSaveT = setTimeout(() => DB.setMeta('settings', S.settings), 250); };
 function shrinkImage(file) {
@@ -723,8 +743,10 @@ function shrinkImage(file) {
   });
 }
 document.addEventListener('input', e => {
-  const t = e.target, map = { 'cc-bg': 'cBg', 'cc-bar': 'cBar', 'cc-tab': 'cTab' };
-  if (map[t.id]) { S.settings = { ...S.settings, [map[t.id]]: t.value }; applyTheme(); saveSettingsSoon(); }
+  const t = e.target, map = { 'cc-bar': 'cBar', 'cc-tab': 'cTab', 'cc-acc': 'cAcc' };
+  if (map[t.id]) { S.settings = { ...S.settings, [map[t.id]]: t.value, scheme: 'custom' }; applyTheme(); saveSettingsSoon(); }
+  else if (t.dataset.stop !== undefined) { const st = [...S.settings.bgStops]; st[+t.dataset.stop] = t.value; S.settings = { ...S.settings, bgStops: st, scheme: 'custom' }; applyTheme(); const sp = $('#cc-strip'); if (sp) sp.style.background = window.tlFill({ bgs: st, ang: S.settings.bgAng }); saveSettingsSoon(); }
+  else if (t.id === 'cc-ang') { S.settings = { ...S.settings, bgAng: +t.value, scheme: 'custom' }; applyTheme(); const sp = $('#cc-strip'), o = $('#cc-ang-v'); if (sp) sp.style.background = window.tlFill({ bgs: S.settings.bgStops, ang: +t.value }); if (o) o.textContent = t.value + '°'; saveSettingsSoon(); }
   else if (t.id === 'cc-dim') { S.settings = { ...S.settings, bgDim: +t.value }; applyBgImage(); const o = $('#cc-dim-v'); if (o) o.textContent = t.value + '%'; saveSettingsSoon(); }
 });
 document.addEventListener('change', async e => {
@@ -734,18 +756,23 @@ document.addEventListener('change', async e => {
 });
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
 function appearanceCard() {
-  const t = S.settings.theme || 'auto', a = S.settings.accent || 'mint', cs = getComputedStyle(document.documentElement);
+  const t = S.settings.theme || 'auto', cs = getComputedStyle(document.documentElement), cur = S.settings.scheme || S.settings.accent || 'mint';
   const hex = (k, v) => { const x = v || cs.getPropertyValue(k).trim(); return /^#[0-9a-f]{6}$/i.test(x) ? x : '#808080'; };
+  const stops = S.settings.bgStops || [], ang = S.settings.bgAng ?? 160;
   const row = (id, label, key, tok) => `<div class="cc-row"><span>${label}</span><input type="color" id="${id}" value="${hex(tok, S.settings[key])}" aria-label="${label}"><button class="btn small ghost" data-act="cc-reset" data-k="${key}" ${S.settings[key] ? '' : 'disabled'}>Reset</button></div>`;
   return `<div class="card"><div class="title">Appearance</div><p class="muted" style="margin-bottom:8px">Mode</p>${btnGroup('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], t)}
-    <p class="muted" style="margin:12px 0 0">Auto follows your phone or computer. Colour</p>
-    <div class="swatches">${ACCENTS.map(([k, l, col]) => `<button class="swatch ${a === k ? 'on' : ''}" data-act="accent" data-v="${k}" style="--c:${col}" aria-label="${l}" title="${l}"></button>`).join('')}</div>
-    <p class="muted" style="margin:16px 0 0">Make it yours. These override the colour above.</p>
-    ${row('cc-bg', 'Background', 'cBg', '--bg')}${row('cc-bar', 'Top bar', 'cBar', '--hero1')}${row('cc-tab', 'Bottom bar', 'cTab', '--surface')}
+    <p class="muted" style="margin:14px 0 0">Colour schemes. Each one sets the background, bars and buttons together.</p>
+    <div class="schemes">${SCHEMES.map(s => `<button class="scheme ${cur === s.id ? 'on' : ''}" data-act="scheme" data-v="${s.id}" style="--bgp:${s.p[0]};--barp:${s.p[1]};--tabp:${s.p[2]};--accp:${s.p[3]}" aria-label="${s.name}"><span class="sc-prev"><i></i><b></b><i></i></span><small>${s.name}</small></button>`).join('')}</div>
+    <p class="muted" style="margin:18px 0 0"><b>Customise</b></p>
+    ${row('cc-acc', 'Buttons and highlights', 'cAcc', '--accent')}
+    <div class="cc-row"><span>Background colours</span>${stops.length ? '<button class="btn small ghost" data-act="bg-clear">Reset</button>' : ''}</div>
+    <div class="cc-stops">${stops.length ? stops.map((c, i) => `<span class="stop"><input type="color" data-stop="${i}" value="${c}" aria-label="Background colour ${i + 1}">${stops.length > 1 ? `<button data-act="bg-rm" data-i="${i}" aria-label="Remove colour">×</button>` : ''}</span>`).join('') : `<span class="muted" style="font-size:.88rem">Using the scheme's background.</span>`}${stops.length < 4 ? '<button class="btn small" data-act="bg-add">+ Add colour</button>' : ''}</div>
+    ${stops.length > 1 ? `<div class="cc-strip" id="cc-strip" style="background:${window.tlFill({ bgs: stops, ang })}"></div><div class="cc-row"><span>Blend direction</span><input type="range" id="cc-ang" min="0" max="360" step="5" value="${ang}"><b id="cc-ang-v">${ang}°</b></div>` : ''}
+    ${row('cc-bar', 'Top bar', 'cBar', '--hero1')}${row('cc-tab', 'Bottom bar', 'cTab', '--surface')}
     <div class="cc-row"><span>Background image</span><label class="btn small">${S.bgimg ? 'Change' : 'Choose'}<input type="file" id="cc-img" accept="image/*" hidden></label><button class="btn small ghost" data-act="cc-img-rm" ${S.bgimg ? '' : 'disabled'}>Remove</button></div>
     ${S.bgimg ? `<div class="cc-row"><span>Fade over image</span><input type="range" id="cc-dim" min="0" max="90" step="5" value="${S.settings.bgDim ?? 35}"><b id="cc-dim-v">${S.settings.bgDim ?? 35}%</b></div>` : ''}
     <p class="muted" style="margin:10px 0 0;font-size:.82rem">Colours and image are saved on this device only. The image is not part of the backup or sync.</p>
-    <button class="btn small ghost" style="margin-top:8px" data-act="cc-reset" data-k="all">Reset all colours</button></div>`;
+    <button class="btn small ghost" style="margin-top:8px" data-act="cc-reset" data-k="all">Reset to Mint</button></div>`;
 }
 
 // ---------- routing and render
@@ -921,7 +948,15 @@ document.addEventListener('click', async e => {
   else if (act === 'sync-off') modal(`<div class="title">Disconnect this device?</div><p class="muted">Your data stays on this device. It just stops syncing, and the token is removed from here.</p><button class="btn danger" data-act="sync-off-go">Disconnect</button><button class="btn" data-act="close">Cancel</button>`);
   else if (act === 'sync-off-go') { await Sync.disconnect(); closeModal(); toast('Disconnected'); route(); }
   else if (act === 'theme' || act === 'accent') { S.settings = { ...S.settings, [act === 'theme' ? 'theme' : 'accent']: b.dataset.v }; DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
-  else if (act === 'cc-reset') { const k = b.dataset.k; S.settings = { ...S.settings, ...(k === 'all' ? { cBg: null, cBar: null, cTab: null, bgDim: 35 } : { [k]: null }) }; if (k === 'all') { S.bgimg = null; await DB.delMeta('bgimage'); } await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
+  else if (act === 'scheme') {
+    const sc = SCHEMES.find(x => x.id === b.dataset.v); if (!sc) return;
+    S.settings = { ...S.settings, scheme: sc.id, accent: sc.accent, bgStops: sc.bg ? [...sc.bg] : [], bgAng: sc.ang || 160, cBar: sc.bar || null, cTab: sc.tab || null, cAcc: sc.acc || null, ...(sc.theme ? { theme: sc.theme } : {}) };
+    await DB.setMeta('settings', S.settings); applyTheme(); routeKeep();
+  }
+  else if (act === 'bg-add') { let st = [...(S.settings.bgStops || [])]; if (!st.length) { const c = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); st = [/^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff']; } st.push(['#6366f1', '#ec4899', '#f59e0b', '#10b981'][st.length - 1] || '#6366f1'); S.settings = { ...S.settings, bgStops: st, scheme: 'custom' }; await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
+  else if (act === 'bg-rm') { const st = [...S.settings.bgStops]; st.splice(i, 1); S.settings = { ...S.settings, bgStops: st, scheme: 'custom' }; await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
+  else if (act === 'bg-clear') { S.settings = { ...S.settings, bgStops: [], scheme: 'custom' }; await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
+  else if (act === 'cc-reset') { const k = b.dataset.k; S.settings = { ...S.settings, ...(k === 'all' ? { scheme: 'mint', accent: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35 } : { [k]: null, scheme: 'custom' }) }; if (k === 'all') { S.bgimg = null; await DB.delMeta('bgimage'); } await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
   else if (act === 'cc-img-rm') { S.bgimg = null; await DB.delMeta('bgimage'); applyTheme(); routeKeep(); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
