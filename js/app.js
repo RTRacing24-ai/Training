@@ -3,7 +3,7 @@
    Entities: exercises {id,name,kind,muscle,...}, programs {id,name,workouts[{id,name,items[]}]},
    sessions {id,date,programName,workoutName,sets[{exerciseId,set,reps,weight,rir,time}],note,difficulty,durationMin}. */
 
-const S = { exercises: new Map(), programs: [], sessions: [], bw: [], byEx: new Map(), active: null, lastExport: null, settings: { rest: 90, sound: true, vibrate: true, step: 2.5 }, edit: null };
+const S = { exercises: new Map(), programs: [], sessions: [], bw: [], byEx: new Map(), active: null, lastExport: null, settings: { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint' }, edit: null };
 const $ = s => document.querySelector(s);
 const view = $('#view');
 
@@ -36,7 +36,7 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeM
 async function load() {
   const [ex, pr, se, bw] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions'), DB.all('bodyweight')]);
   S.bw = bw.sort((a, b) => a.date.localeCompare(b.date));
-  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, ...((await DB.getMeta('settings')) || {}) };
+  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', ...((await DB.getMeta('settings')) || {}) };
   S.exercises = new Map(ex.map(e => [e.id, e]));
   S.programs = pr.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   S.sessions = se.sort((a, b) => b.date.localeCompare(a.date));
@@ -261,6 +261,7 @@ views.settings = () => {
   const nSets = S.sessions.reduce((n, s) => n + s.sets.length, 0);
   return `<div class="card"><div class="title">Your data (stored on this device)</div><div class="stat-row" style="margin-top:6px"><span class="stat"><b>${S.sessions.length}</b> sessions</span><span class="stat"><b>${nSets}</b> sets</span><span class="stat"><b>${S.programs.length}</b> programs</span><span class="stat"><b>${S.exercises.size}</b> exercises</span><span class="stat"><b>${S.bw.length}</b> weight entries</span></div>
     <p class="muted">Last backup: ${S.lastExport ? new Date(S.lastExport).toLocaleString('en-GB') : 'never'}</p></div>
+   ${appearanceCard()}
    ${syncCard()}
    <div class="card"><div class="title">Backup</div><p class="muted">Saves everything to one JSON file. Keep copies somewhere safe. Use the same file to move data between phone and PC.</p><button class="btn primary block" data-act="export">Export backup</button></div>
    <div class="card"><div class="title">Import</div><p class="muted"><b>Add missing</b> keeps what you have and adds anything new from the file. <b>Replace all</b> erases this device first.</p>
@@ -571,6 +572,25 @@ function syncCard() {
     <button class="btn primary block" style="margin-top:10px" data-act="sync-connect">Connect and sync</button></div>`;
 }
 
+
+// ---------- appearance (device setting, not synced)
+const ACCENTS = [['mint', 'Mint', '#22c997'], ['ocean', 'Ocean', '#4c8dff'], ['sunset', 'Sunset', '#ff8a3d'], ['violet', 'Violet', '#9b72ff'], ['rose', 'Rose', '#ff4d7d']];
+function applyTheme() {
+  const t = S.settings.theme || 'auto', a = S.settings.accent || 'mint', r = document.documentElement;
+  if (t === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', t);
+  r.setAttribute('data-accent', a);
+  try { localStorage.setItem('trainlog-theme', JSON.stringify({ theme: t, accent: a })); } catch { }
+  const hero = getComputedStyle(r).getPropertyValue('--hero1').trim(), m = document.querySelector('meta[name=theme-color]');
+  if (m && hero) m.setAttribute('content', hero);
+}
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
+function appearanceCard() {
+  const t = S.settings.theme || 'auto', a = S.settings.accent || 'mint';
+  return `<div class="card"><div class="title">Appearance</div><p class="muted" style="margin-bottom:8px">Mode</p>${btnGroup('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], t)}
+    <p class="muted" style="margin:12px 0 0">Auto follows your phone or computer. Colour</p>
+    <div class="swatches">${ACCENTS.map(([k, l, col]) => `<button class="swatch ${a === k ? 'on' : ''}" data-act="accent" data-v="${k}" style="--c:${col}" aria-label="${l}" title="${l}"></button>`).join('')}</div></div>`;
+}
+
 // ---------- routing and render
 const routeKeep = () => { const y = window.scrollY; route(); window.scrollTo(0, y); };
 function route() {
@@ -721,6 +741,7 @@ document.addEventListener('click', async e => {
   else if (act === 'sync-now') { toast('Syncing...'); await Sync.syncNow(); const e = Sync.status().error; toast(e ? 'Sync failed, see Settings' : 'Synced'); route(); }
   else if (act === 'sync-off') modal(`<div class="title">Disconnect this device?</div><p class="muted">Your data stays on this device. It just stops syncing, and the token is removed from here.</p><button class="btn danger" data-act="sync-off-go">Disconnect</button><button class="btn" data-act="close">Cancel</button>`);
   else if (act === 'sync-off-go') { await Sync.disconnect(); closeModal(); toast('Disconnected'); route(); }
+  else if (act === 'theme' || act === 'accent') { S.settings = { ...S.settings, [act === 'theme' ? 'theme' : 'accent']: b.dataset.v }; DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
   else if (act === 'persist') { const ok = navigator.storage?.persist ? await navigator.storage.persist() : false; $('#persist').textContent = ok ? 'Done. The browser will keep your data.' : 'The browser did not grant this. Installing the app to your home screen usually helps.'; }
@@ -790,6 +811,7 @@ function importData(mode) {
 (async function init() {
   try { await load(); } catch (e) { view.innerHTML = `<div class="card">Could not open local storage: ${esc(e.message)}. Private browsing may block it.</div>`; return; }
   await Sync.init();
+  applyTheme();
   if (!location.hash) location.hash = '#/';
   route();
   Sync.syncNow();
