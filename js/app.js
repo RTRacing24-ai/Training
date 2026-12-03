@@ -751,6 +751,7 @@ function appearanceCard() {
 // ---------- routing and render
 const routeKeep = () => { const y = window.scrollY; route(); window.scrollTo(0, y); };
 function route() {
+  if (S.pendingReload && !S.active) { location.reload(); return; }
   const [, name = '', arg] = (location.hash || '#/').slice(1).split('/');
   const tab = ['', 'workout', 'programs', 'program'].includes(name) ? 'home' : ['session', 'edit'].includes(name) ? 'history' : name === 'exercise' ? 'exercises' : name;
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
@@ -997,5 +998,9 @@ function importData(mode) {
   Sync.syncNow();
   window.addEventListener('online', () => Sync.syncNow());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.maybeSync(); });
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator) {
+    const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return; if (S.active) { S.pendingReload = true; toast('Update ready. It applies when you finish this workout.'); } else location.reload(); });
+    navigator.serviceWorker.register('sw.js').then(reg => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => { }); })).catch(() => { });
+  }
 })();
