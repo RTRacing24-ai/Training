@@ -27,7 +27,7 @@ body {
 main { max-width: 720px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
 .tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 6; background: var(--nav); display: flex; justify-content: center;
   padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid #000; }
-.tabs a { flex: 1; max-width: 180px; display: grid; justify-items: center; gap: 2px; padding: 8px 4px 6px; color: #8fa2b3; text-decoration: none; font-size: .72rem; }
+.tabs a { flex: 1; max-width: 160px; display: grid; justify-items: center; gap: 2px; padding: 8px 4px 6px; color: #8fa2b3; text-decoration: none; font-size: .72rem; }
 .tabs a svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .tabs a.on { color: #3ec9b3; }
 h2 { font-size: 1.05rem; margin: 6px 0 0; }

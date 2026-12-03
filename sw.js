@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION whenever any app file changes.
-const VERSION = 'trainlog-v1';
+const VERSION = 'trainlog-v2';
 const FILES = ['./', 'index.html', 'style.css', 'js/db.js', 'js/app.js', 'manifest.webmanifest',
                'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {

@@ -53,8 +53,10 @@ function buildIndex() {
       r.sessions.push({ session: s, sets });
       r.totalSets += sets.length;
       for (const st of sets) {
-        if (st.weight > r.topWeight) r.topWeight = st.weight;
-        r.bestE1rm = Math.max(r.bestE1rm, e1rm(st.weight, st.reps));
+        if (st.weight > 0 && st.weight >= r.topWeight) { r.topWeight = st.weight; r.topWeightDate = s.date; }
+        const e = e1rm(st.weight, st.reps);
+        if (e > 0 && e >= r.bestE1rm - 1e-9) { r.bestE1rm = Math.max(r.bestE1rm, e); r.bestE1rmDate = s.date; }
+        if (st.time > (r.bestTime || 0)) r.bestTime = st.time;
       }
     }
   }
@@ -195,8 +197,17 @@ views.exercise = id => {
   const e = S.exercises.get(id); if (!e) return `<div class="card">Exercise not found.</div>`;
   const r = S.byEx.get(id);
   let h = `<div class="card"><div class="title">${esc(e.name)}</div><div class="muted">${esc([e.muscle, e.equipment].filter(Boolean).join(' · '))}</div>
-    ${r ? `<div class="stat-row" style="margin-top:8px"><span class="stat">top weight <b>${fmt(r.topWeight)}</b> kg</span><span class="stat">best est. 1RM <b>${fmt(Math.round(r.bestE1rm * 10) / 10)}</b> kg</span><span class="stat"><b>${r.sessions.length}</b> sessions</span></div>` : '<p class="muted">Not logged yet.</p>'}
+    ${r ? `<div class="stat-row" style="margin-top:8px">${e.kind === 'time' ? `<span class="stat">best time <b>${fmt(r.bestTime || 0)}</b> s</span>` : `<span class="stat">top weight <b>${fmt(r.topWeight)}</b> kg</span><span class="stat">best est. 1RM <b>${fmt(Math.round(r.bestE1rm * 10) / 10)}</b> kg</span>`}<span class="stat"><b>${r.sessions.length}</b> sessions</span></div>` : '<p class="muted">Not logged yet.</p>'}
     ${e.notes ? `<details style="margin-top:10px"><summary>Instructions</summary><p style="white-space:pre-wrap">${esc(e.notes)}</p></details>` : ''}</div>`;
+  if (r) {
+    const kind = e.kind === 'time' ? 'time' : 'reps';
+    const metrics = kind === 'time' ? [['time', 'Best time'], ['volume', 'Volume']] : [['weight', 'Top weight'], ['e1rm', 'Est. 1RM'], ['volume', 'Volume']];
+    let m = S.ui?.metric; if (!metrics.some(x => x[0] === m)) m = metrics[0][0];
+    const rg = S.ui?.range || 'all'; const days = RANGES[rg][1];
+    const pts = exercisePoints(id, m).filter(p => !days || p.x >= Date.now() - days * 864e5);
+    const unit = m === 'time' ? 's' : 'kg';
+    h += `<div class="card"><div class="title" style="margin-bottom:8px">Progress</div>${btnGroup('metric', metrics, m)}<div style="height:8px"></div>${btnGroup('range', Object.entries(RANGES).map(([k, v]) => [k, v[0]]), rg)}<div style="margin-top:10px">${lineChart(pts, unit)}</div><div class="muted">${m === 'weight' ? 'Heaviest set per session.' : m === 'e1rm' ? 'Best estimated 1RM per session (Epley, calculated by the app).' : m === 'time' ? 'Longest set per session.' : 'Reps × weight summed over the session.'}</div></div>`;
+  }
   if (r) h += `<div class="card"><div class="scroll-x"><table><thead><tr><th>Date</th><th>Sets</th></tr></thead><tbody>${r.sessions.map(o =>
     `<tr><td style="white-space:nowrap"><a href="#/session/${o.session.id}" style="color:inherit">${fmtShort(o.session.date)}</a></td><td>${o.sets.map(x => setText(x, e.kind)).join(' · ')}</td></tr>`).join('')}</tbody></table></div></div>`;
   return h;
@@ -239,12 +250,97 @@ views.settings = () => {
    <div class="muted" style="text-align:center">TrainLog v1 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
 };
 
+
+// ---------- charts (hand-drawn SVG, no libraries)
+function niceTicks(lo, hi, n = 4) {
+  if (hi === lo) { hi = lo + 1; }
+  const raw = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(raw)), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag;
+  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, t = [];
+  for (let v = a; v <= b + step * 1e-6; v += step) t.push(Math.round(v * 1e6) / 1e6);
+  return t;
+}
+const W = 600, H = 230, PL = 46, PR = 14, PT = 14, PB = 28;
+function chartFrame(ticks, y) {
+  return ticks.map(t => `<line x1="${PL}" x2="${W - PR}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="var(--line)" stroke-width="1"/><text x="${PL - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${fmt(t)}</text>`).join('');
+}
+function lineChart(points, unit) {
+  if (!points.length) return '<div class="muted">No data in this period.</div>';
+  const xs = points.map(p => p.x), ys = points.map(p => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const ticks = niceTicks(Math.min(...ys), Math.max(...ys)); const lo = ticks[0], hi = ticks[ticks.length - 1];
+  const x = v => x1 === x0 ? (PL + W - PR) / 2 : PL + (v - x0) / (x1 - x0) * (W - PL - PR);
+  const y = v => PT + (hi - v) / (hi - lo) * (H - PT - PB);
+  let g = chartFrame(ticks, y);
+  const nx = x1 === x0 ? 1 : 5;
+  for (let i = 0; i < nx; i++) {
+    const t = nx === 1 ? x0 : x0 + (x1 - x0) * i / (nx - 1);
+    g += `<text x="${x(t).toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 && nx > 1 ? 'start' : i === nx - 1 && nx > 1 ? 'end' : 'middle'}" font-size="11" fill="var(--muted)">${new Date(t).toLocaleDateString('en-GB', { month: 'short', year: '2-digit' })}</text>`;
+  }
+  if (points.length > 1) g += `<polyline fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" points="${points.map(p => x(p.x).toFixed(1) + ',' + y(p.y).toFixed(1)).join(' ')}"/>`;
+  points.forEach((p, i) => {
+    const last = i === points.length - 1;
+    g += `<circle cx="${x(p.x).toFixed(1)}" cy="${y(p.y).toFixed(1)}" r="${last ? 5 : 3}" fill="${last ? 'var(--accent)' : 'var(--surface)'}" stroke="var(--accent)" stroke-width="2"><title>${fmtShort(new Date(p.x).toISOString())}: ${fmt(Math.round(p.y * 10) / 10)} ${unit}</title></circle>`;
+  });
+  const lp = points[points.length - 1];
+  g += `<text x="${Math.min(x(lp.x), W - PR - 2).toFixed(1)}" y="${(y(lp.y) - 10).toFixed(1)}" text-anchor="end" font-size="12" font-weight="700" fill="var(--fg)">${fmt(Math.round(lp.y * 10) / 10)}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chart of ${unit} over time" style="width:100%;height:auto;display:block">${g}</svg>`;
+}
+function barChart(items, unit) {
+  const ticks = niceTicks(0, Math.max(1, ...items.map(i => i.v))); const hi = ticks[ticks.length - 1];
+  const y = v => PT + (hi - v) / hi * (H - PT - PB);
+  const bw = (W - PL - PR) / items.length;
+  let g = chartFrame(ticks, y);
+  items.forEach((it, i) => {
+    const bx = PL + i * bw + bw * 0.15, h = (H - PB) - y(it.v);
+    g += `<rect x="${bx.toFixed(1)}" y="${y(it.v).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" rx="2" fill="var(--accent)"><title>${it.label}: ${fmtVol(it.v)} ${unit}</title></rect>`;
+    if (i % Math.ceil(items.length / 6) === 0) g += `<text x="${(bx + bw * 0.35).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${it.short}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Bar chart of ${unit} per week" style="width:100%;height:auto;display:block">${g}</svg>`;
+}
+const mondayOf = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+function exercisePoints(id, metric) {
+  const e = S.exercises.get(id); const r = S.byEx.get(id); if (!r) return [];
+  return r.sessions.map(o => {
+    let y = 0;
+    if (metric === 'weight') y = Math.max(0, ...o.sets.map(s => s.weight || 0));
+    else if (metric === 'e1rm') y = Math.max(0, ...o.sets.map(s => e1rm(s.weight, s.reps)));
+    else if (metric === 'volume') y = volOf(o.sets);
+    else if (metric === 'time') y = Math.max(0, ...o.sets.map(s => s.time || 0));
+    return { x: D(o.session.date).getTime(), y };
+  }).filter(p => p.y > 0).sort((a, b) => a.x - b.x);
+}
+const RANGES = { all: ['All', 0], y1: ['1 year', 365], m6: ['6 months', 183], m3: ['3 months', 92] };
+const btnGroup = (act, opts, cur) => `<div class="row" style="flex-wrap:wrap;gap:6px">${opts.map(([k, l]) => `<button class="btn small ${cur === k ? 'primary' : ''}" data-act="${act}" data-v="${k}">${l}</button>`).join('')}</div>`;
+
+views.progress = () => {
+  if (!S.sessions.length) return `<div class="card muted">Nothing to show yet. Import your history or log a workout first.</div>`;
+  const now = new Date(); const mon = mondayOf(now); const weeks = [];
+  for (let i = 25; i >= 0; i--) { const d = new Date(mon); d.setDate(d.getDate() - 7 * i); weeks.push({ d, v: 0, n: 0 }); }
+  for (const s of S.sessions) {
+    const w = weeks.find(w => { const e = new Date(w.d); e.setDate(e.getDate() + 7); const t = D(s.date); return t >= w.d && t < e; });
+    if (w) { w.v += volOf(s.sets); w.n++; }
+  }
+  const items = weeks.map(w => ({ v: w.v, label: 'Week of ' + fmtShort(w.d.toISOString()), short: w.d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }));
+  const last4 = weeks.slice(-4), last12 = weeks.slice(-12);
+  const sum = (a, k) => a.reduce((n, w) => n + w[k], 0);
+  const recent = []; 
+  for (const s of S.sessions) { for (const p of sessionPRs(s)) { recent.push({ s, p }); } if (recent.length >= 40) break; }
+  const recentShow = recent.slice(0, 12);
+  const best = [...S.byEx.entries()].filter(([id, r]) => r.bestE1rm > 0).sort((a, b) => b[1].bestE1rm - a[1].bestE1rm).slice(0, 12);
+  return `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
+    <div class="stat-row" style="margin-top:8px"><span class="stat">last 4 weeks <b>${sum(last4, 'n')}</b> sessions</span><span class="stat"><b>${(sum(last12, 'n') / 12).toFixed(1)}</b> sessions per week (12 wk avg)</span></div></div>
+   <h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="muted" style="margin-top:8px">Est. 1RM is calculated by the app (Epley formula, sets of 1 to 12 reps). It is not HubFit's number.</div></div>
+   <h2 class="sub">Latest records</h2><div class="list">${recentShow.length ? recentShow.map(({ s, p }) => `<a class="card tap" href="#/session/${s.id}" style="text-decoration:none;color:inherit"><div class="row"><div class="grow"><div class="title">${esc(exName(p.id))}</div><div class="muted">${fmtDate(s.date)}</div></div><div style="text-align:right"><span class="tag">${p.type} ${fmt(Math.round(p.value * 10) / 10)} kg</span><div class="muted">was ${fmt(Math.round(p.prev * 10) / 10)}</div></div></div></a>`).join('') : '<div class="card muted">No records found.</div>'}</div>`;
+};
+
 // ---------- routing and render
 function route() {
   const [, name = '', arg] = (location.hash || '#/').slice(1).split('/');
   const tab = ['', 'workout'].includes(name) ? 'home' : name === 'session' ? 'history' : name === 'exercise' ? 'exercises' : name;
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
-  const titles = { '': 'Train', workout: 'Workout', history: 'History', session: 'Session', exercises: 'Exercises', exercise: 'Exercise', settings: 'Settings' };
+  const titles = { '': 'Train', workout: 'Workout', history: 'History', session: 'Session', exercises: 'Exercises', exercise: 'Exercise', progress: 'Progress', settings: 'Settings' };
   $('#title').textContent = titles[name] || 'TrainLog';
   $('#topaction').innerHTML = (name === 'session' || name === 'exercise') ? `<button class="btn" data-act="back">Back</button>` : '';
   const key = name || 'home';
@@ -303,6 +399,7 @@ document.addEventListener('click', async e => {
   else if (act === 'create-ex') createExercise();
   else if (act === 'del-session') modal(`<div class="title">Delete this session?</div><p class="muted">This cannot be undone. Export a backup first if unsure.</p><button class="btn danger" data-act="del-go" data-id="${b.dataset.id}">Delete</button><button class="btn" data-act="close">Cancel</button>`);
   else if (act === 'del-go') { await DB.del('sessions', b.dataset.id); S.sessions = S.sessions.filter(s => s.id !== b.dataset.id); buildIndex(); closeModal(); toast('Deleted'); location.hash = '#/history'; }
+  else if (act === 'metric' || act === 'range') { const y = window.scrollY; S.ui = { ...S.ui, [act]: b.dataset.v }; route(); window.scrollTo(0, y); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
   else if (act === 'persist') { const ok = navigator.storage?.persist ? await navigator.storage.persist() : false; $('#persist').textContent = ok ? 'Done. The browser will keep your data.' : 'The browser did not grant this. Installing the app to your home screen usually helps.'; }
