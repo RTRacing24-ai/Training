@@ -267,11 +267,12 @@ views.workout = () => {
     <div class="prog"><div class="prog-top"><span><b id="pdone">${doneSets}</b> of ${totalSets} sets done</span><span id="ppct">${totalSets ? Math.round(doneSets / totalSets * 100) : 0}%</span></div><div class="prog-bar"><i id="pbar" style="width:${totalSets ? doneSets / totalSets * 100 : 0}%"></i></div></div></div>`;
   // superset groups: HubFit marks them mostly by section name "Superset" (the flag itself is rarely set); consecutive flagged exercises in the same section; a group needs 2 or more
   const isSS = x => !!x.superset || /superset/i.test(x.section || '');
+  const kindOf = x => isSS(x) ? 'ss' : /warm/i.test(x.section || '') ? 'warm' : /support/i.test(x.section || '') ? 'support' : null;
   const grp = a.items.map(() => null); let gn = 0;
   for (let i = 0; i < a.items.length;) {
-    if (!isSS(a.items[i])) { i++; continue; }
-    let e = i; while (e + 1 < a.items.length && isSS(a.items[e + 1]) && a.items[e + 1].section === a.items[i].section) e++;
-    if (e > i) { gn++; for (let k = i; k <= e; k++) grp[k] = { n: gn, pos: k - i, first: k === i, last: k === e, size: e - i + 1 }; }
+    const k = kindOf(a.items[i]); if (!k) { i++; continue; }
+    let e = i; while (e + 1 < a.items.length && kindOf(a.items[e + 1]) === k && a.items[e + 1].section === a.items[i].section) e++;
+    if (k !== 'ss' || e > i) { if (k === 'ss') gn++; for (let m = i; m <= e; m++) grp[m] = { kind: k, n: gn, pos: m - i, first: m === i, last: m === e, size: e - i + 1, col: k === 'ss' ? String((gn - 1) % 4) : k }; }
     i = e + 1;
   }
   a.items.forEach((it, i) => {
@@ -282,9 +283,10 @@ views.workout = () => {
     const chips = [it.plan.sets ? ['Sets', it.plan.sets] : null, it.plan.reps ? [kind === 'time' ? 'Sec' : 'Reps', dash(it.plan.reps)] : null, it.plan.rir ? ['RIR', dash(it.plan.rir)] : null, it.plan.rest ? ['Rest', it.plan.rest + ' s'] : null].filter(Boolean);
     const lastSets = last ? last.sets.map(x => kind === 'time' ? `${x.time ?? '–'} s` : `${x.weight != null ? fmt(x.weight) : '–'}×${x.reps ?? '–'}`).join('  ·  ') : '';
     const sg = suggest(it.exerciseId, it.plan);
-    if (g?.first) h += `<div class="ss-banner" data-g="${(g.n - 1) % 4}"><b>Superset ${g.n}</b><span>${g.size} exercises, back to back, then rest</span></div>`;
-    h += `<div class="card${g ? ` ss ${g.first ? 'ss-first' : ''} ${g.last ? 'ss-last' : ''}` : ''}"${g ? ` data-g="${(g.n - 1) % 4}"` : ''}><div class="ex-head"><div class="grow">
-      <div class="ex-title">${g ? `<span class="ss-badge">${g.n}${String.fromCharCode(65 + g.pos)}</span>` : ''}<a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a>${isSS(it) && !g ? ` <span class="tag warn">Superset</span>` : ''}</div></div>
+    if (g?.first) h += g.kind === 'ss' ? `<div class="ss-banner" data-g="${g.col}"><b>Superset ${g.n}</b><span>${g.size} exercises, back to back, then rest</span></div>`
+      : `<div class="ss-banner" data-g="${g.col}"><b>${g.kind === 'warm' ? 'Warm-up' : 'Support'}</b><span>${g.size} exercise${g.size > 1 ? 's' : ''}${g.kind === 'warm' ? ', before the main work' : ', after the main work'}</span></div>`;
+    h += `<div class="card${g ? ` ss ${g.first ? 'ss-first' : ''} ${g.last ? 'ss-last' : ''}` : ''}"${g ? ` data-g="${g.col}"` : ''}><div class="ex-head"><div class="grow">
+      <div class="ex-title">${g?.kind === 'ss' ? `<span class="ss-badge">${g.n}${String.fromCharCode(65 + g.pos)}</span>` : ''}<a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a>${isSS(it) && !g ? ` <span class="tag warn">Superset</span>` : ''}</div></div>
       <button class="ex-x sw" data-act="swap-ex" data-i="${i}" aria-label="Swap exercise" title="Swap exercise">⇄</button><button class="ex-x" data-act="rm-ex" data-i="${i}" aria-label="Remove exercise">✕</button></div>
       <div class="ex-body">
       ${chips.length ? `<div class="chips">${chips.map(([l, v]) => `<span class="chip"><small>${l}</small> ${esc(v)}</span>`).join('')}</div>` : ''}

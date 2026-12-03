@@ -175,3 +175,4 @@ th { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-s
 .card.ss + .card.ss { border-top: 1px dashed var(--line); }
 .card.ss-last { border-radius: 0 0 var(--radius) var(--radius); margin-bottom: 12px; }
 .ss-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 22px; margin-right: 8px; padding: 0 6px; border-radius: 7px; background: var(--ss); color: #fff; font-size: .74rem; font-weight: 800; vertical-align: 2px; }
+[data-g="warm"] { --ss: #3b82f6; } [data-g="support"] { --ss: #64748b; }
