@@ -166,3 +166,12 @@ th { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-s
 .cal-d.today { box-shadow: 0 0 0 2px var(--bright); }
 .cal-d.sel { outline: 3px solid var(--fg); outline-offset: 1px; }
 .cal-sel { margin-top: 10px; display: grid; gap: 8px; }
+
+[data-g="0"] { --ss: #ff8a3d; } [data-g="1"] { --ss: #9b72ff; } [data-g="2"] { --ss: #14b8cf; } [data-g="3"] { --ss: #ff4d7d; }
+.ss-banner { display: flex; align-items: baseline; gap: 8px; margin: 14px 2px -4px; padding: 6px 12px; border-radius: 12px 12px 0 0; background: var(--ss); color: #fff; font-size: .8rem; }
+.ss-banner b { text-transform: uppercase; letter-spacing: .06em; font-size: .78rem; }
+.ss-banner span { opacity: .92; }
+.card.ss { border-left: 6px solid var(--ss); border-radius: 0; margin-top: 0; margin-bottom: 0; }
+.card.ss + .card.ss { border-top: 1px dashed var(--line); }
+.card.ss-last { border-radius: 0 0 var(--radius) var(--radius); margin-bottom: 12px; }
+.ss-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 22px; margin-right: 8px; padding: 0 6px; border-radius: 7px; background: var(--ss); color: #fff; font-size: .74rem; font-weight: 800; vertical-align: 2px; }

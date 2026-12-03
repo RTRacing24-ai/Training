@@ -265,15 +265,26 @@ views.workout = () => {
   let h = `<div class="card wk-head"><input type="text" class="wk-name" id="wname" value="${esc(a.workoutName)}" aria-label="Workout name">
     <div class="chips"><span class="chip"><small>Program</small> ${esc(a.programName || 'None')}</span><span class="chip"><small>Time</small> <span id="elapsed"></span></span></div>
     <div class="prog"><div class="prog-top"><span><b id="pdone">${doneSets}</b> of ${totalSets} sets done</span><span id="ppct">${totalSets ? Math.round(doneSets / totalSets * 100) : 0}%</span></div><div class="prog-bar"><i id="pbar" style="width:${totalSets ? doneSets / totalSets * 100 : 0}%"></i></div></div></div>`;
+  // superset groups: HubFit marks them mostly by section name "Superset" (the flag itself is rarely set); consecutive flagged exercises in the same section; a group needs 2 or more
+  const isSS = x => !!x.superset || /superset/i.test(x.section || '');
+  const grp = a.items.map(() => null); let gn = 0;
+  for (let i = 0; i < a.items.length;) {
+    if (!isSS(a.items[i])) { i++; continue; }
+    let e = i; while (e + 1 < a.items.length && isSS(a.items[e + 1]) && a.items[e + 1].section === a.items[i].section) e++;
+    if (e > i) { gn++; for (let k = i; k <= e; k++) grp[k] = { n: gn, pos: k - i, first: k === i, last: k === e, size: e - i + 1 }; }
+    i = e + 1;
+  }
   a.items.forEach((it, i) => {
+    const g = grp[i];
     const ex = S.exercises.get(it.exerciseId); const kind = ex?.kind || 'reps';
     const last = S.byEx.get(it.exerciseId)?.sessions[0];
     const dash = v => String(v).replace(/(\d)\s*-\s*(\d)/, '$1–$2');
     const chips = [it.plan.sets ? ['Sets', it.plan.sets] : null, it.plan.reps ? [kind === 'time' ? 'Sec' : 'Reps', dash(it.plan.reps)] : null, it.plan.rir ? ['RIR', dash(it.plan.rir)] : null, it.plan.rest ? ['Rest', it.plan.rest + ' s'] : null].filter(Boolean);
     const lastSets = last ? last.sets.map(x => kind === 'time' ? `${x.time ?? '–'} s` : `${x.weight != null ? fmt(x.weight) : '–'}×${x.reps ?? '–'}`).join('  ·  ') : '';
     const sg = suggest(it.exerciseId, it.plan);
-    h += `<div class="card"><div class="ex-head"><div class="grow">
-      <div class="ex-title"><a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a>${it.superset ? ` <span class="tag warn">Superset</span>` : ''}</div></div>
+    if (g?.first) h += `<div class="ss-banner" data-g="${(g.n - 1) % 4}"><b>Superset ${g.n}</b><span>${g.size} exercises, back to back, then rest</span></div>`;
+    h += `<div class="card${g ? ` ss ${g.first ? 'ss-first' : ''} ${g.last ? 'ss-last' : ''}` : ''}"${g ? ` data-g="${(g.n - 1) % 4}"` : ''}><div class="ex-head"><div class="grow">
+      <div class="ex-title">${g ? `<span class="ss-badge">${g.n}${String.fromCharCode(65 + g.pos)}</span>` : ''}<a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a>${isSS(it) && !g ? ` <span class="tag warn">Superset</span>` : ''}</div></div>
       <button class="ex-x sw" data-act="swap-ex" data-i="${i}" aria-label="Swap exercise" title="Swap exercise">⇄</button><button class="ex-x" data-act="rm-ex" data-i="${i}" aria-label="Remove exercise">✕</button></div>
       <div class="ex-body">
       ${chips.length ? `<div class="chips">${chips.map(([l, v]) => `<span class="chip"><small>${l}</small> ${esc(v)}</span>`).join('')}</div>` : ''}
