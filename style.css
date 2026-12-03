@@ -155,3 +155,14 @@ th { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-s
 .swatch.on { box-shadow: 0 0 0 3px var(--c); }
 
 .clock { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 1.05rem; background: rgba(255,255,255,.22); padding: 5px 12px; border-radius: 99px; letter-spacing: .02em; }
+
+.ex-x.sw { margin-right: 6px; font-size: 1.05rem; }
+.plates { display: flex; align-items: center; gap: 4px; padding: 10px 4px; flex-wrap: wrap; }
+.plate { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: var(--h, 40px); padding: 0 6px; border-radius: 8px; background: var(--accent); color: var(--accent-fg); font-weight: 800; font-size: .82rem; font-variant-numeric: tabular-nums; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 10px; text-align: center; }
+.cal-grid small { color: var(--muted); font-weight: 700; font-size: .7rem; padding-bottom: 2px; }
+.cal-d { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: 50%; font-size: .85rem; font-variant-numeric: tabular-nums; color: var(--muted); border: 0; background: none; font-family: inherit; padding: 0; }
+.cal-d.has { background: var(--accent); color: var(--accent-fg); font-weight: 800; cursor: pointer; }
+.cal-d.today { box-shadow: 0 0 0 2px var(--bright); }
+.cal-d.sel { outline: 3px solid var(--fg); outline-offset: 1px; }
+.cal-sel { margin-top: 10px; display: grid; gap: 8px; }

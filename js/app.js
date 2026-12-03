@@ -3,7 +3,7 @@
    Entities: exercises {id,name,kind,muscle,...}, programs {id,name,workouts[{id,name,items[]}]},
    sessions {id,date,programName,workoutName,sets[{exerciseId,set,reps,weight,rir,time}],note,difficulty,durationMin}. */
 
-const S = { exercises: new Map(), programs: [], sessions: [], bw: [], byEx: new Map(), active: null, lastExport: null, settings: { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint' }, edit: null };
+const S = { exercises: new Map(), programs: [], sessions: [], bw: [], byEx: new Map(), active: null, lastExport: null, settings: { rest: 90, sound: true, vibrate: true, step: 2.5, bar: 20, plates: '25,20,15,10,5,2.5,1.25', theme: 'auto', accent: 'mint' }, edit: null };
 const $ = s => document.querySelector(s);
 const view = $('#view');
 
@@ -124,6 +124,44 @@ async function finishWorkout() {
 
 // ---------- views
 const views = {};
+
+// ---------- plate calculator
+function plateCalc(target) {
+  const bar = S.settings.bar ?? 20;
+  const avail = String(S.settings.plates || '25,20,15,10,5,2.5,1.25').split(/[ ,;]+/).map(parseNum).filter(x => x > 0).sort((x, y) => y - x);
+  if (!(target > 0)) return { html: '<p class="muted">Type a weight to see the plates.</p>' };
+  if (target < bar) return { html: `<p class="muted">That is lighter than the ${fmt(bar)} kg bar.</p>` };
+  let rest = Math.round((target - bar) / 2 * 1000) / 1000; const used = [];
+  for (const p of avail) { while (rest + 1e-9 >= p) { used.push(p); rest = Math.round((rest - p) * 1000) / 1000; } }
+  const got = bar + used.reduce((s, x) => s + x, 0) * 2, off = Math.round((target - got) * 100) / 100;
+  const stack = used.length ? used.map(p => `<span class="plate" style="--h:${Math.min(64, 26 + p * 1.6)}px">${fmt(p)}</span>`).join('') : '<span class="muted">Just the bar</span>';
+  return { html: `<div class="muted">Per side</div><div class="plates">${stack}</div>
+    <p class="muted">Bar ${fmt(bar)} kg + 2 × ${fmt(used.reduce((s, x) => s + x, 0))} kg = <b>${fmt(got)} kg</b>${off > 0 ? ` <span class="tag warn">${fmt(off)} kg short with your plates</span>` : ''}</p>` };
+}
+function openPlates(w) {
+  modal(`<div class="title">Plate calculator</div><label class="field"><span>Total weight (kg)</span><input type="text" inputmode="decimal" id="pc-w" value="${w ? fmt(w) : ''}"></label><div id="pc-out">${plateCalc(w).html}</div>
+    <p class="muted">Bar and plates are set in Settings.</p><button class="btn" data-act="close">Close</button>`);
+}
+
+// ---------- calendar
+function calendarCard() {
+  const c = S.cal || (S.cal = { y: new Date().getFullYear(), m: new Date().getMonth(), sel: null });
+  const days = new Map();
+  for (const s of S.sessions) { const d = D(s.date); if (d.getFullYear() === c.y && d.getMonth() === c.m) { const k = d.getDate(); (days.get(k) || days.set(k, []).get(k)).push(s); } }
+  const first = new Date(c.y, c.m, 1), lead = (first.getDay() + 6) % 7, n = new Date(c.y, c.m + 1, 0).getDate();
+  const today = new Date(), isNow = today.getFullYear() === c.y && today.getMonth() === c.m;
+  let cells = ''; for (let i = 0; i < lead; i++) cells += '<span></span>';
+  for (let d = 1; d <= n; d++) {
+    const has = days.has(d), cls = ['cal-d', has ? 'has' : '', isNow && today.getDate() === d ? 'today' : '', c.sel === d ? 'sel' : ''].join(' ');
+    cells += has ? `<button class="${cls}" data-act="cal-day" data-d="${d}">${d}</button>` : `<span class="${cls}">${d}</span>`;
+  }
+  const label = first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const count = [...days.values()].reduce((x, l) => x + l.length, 0);
+  const sel = c.sel && days.get(c.sel) ? days.get(c.sel).map(sessionRow).join('') : '';
+  return `<div class="card cal"><div class="row" style="align-items:center"><button class="btn small" data-act="cal-nav" data-n="-1" aria-label="Previous month">‹</button><div class="grow" style="text-align:center"><b>${label}</b><div class="muted">${count} session${count === 1 ? '' : 's'}</div></div><button class="btn small" data-act="cal-nav" data-n="1" aria-label="Next month">›</button></div>
+    <div class="cal-grid">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<small>${x}</small>`).join('')}${cells}</div>${sel ? `<div class="cal-sel">${sel}</div>` : ''}</div>`;
+}
+
 views.home = () => {
   const out = [];
   if (!S.lastExport || Date.now() - S.lastExport > 30 * 864e5)
@@ -161,7 +199,7 @@ const sessionRow = s => `<a class="card tap" href="#/session/${s.id}" style="tex
 views.history = () => {
   const q = (S.ui?.hq || '').toLowerCase();
   const list = S.sessions.filter(s => !q || (s.workoutName + ' ' + s.programName + ' ' + s.note).toLowerCase().includes(q));
-  let html = `<input type="search" id="hq" placeholder="Search workout, program or note" value="${esc(S.ui?.hq || '')}"><div class="muted">${list.length} of ${S.sessions.length} sessions</div>`;
+  let html = calendarCard() + `<input type="search" id="hq" placeholder="Search workout, program or note" value="${esc(S.ui?.hq || '')}"><div class="muted">${list.length} of ${S.sessions.length} sessions</div>`;
   let month = '';
   for (const s of list) {
     const m = D(s.date).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
@@ -236,7 +274,7 @@ views.workout = () => {
     const sg = suggest(it.exerciseId, it.plan);
     h += `<div class="card"><div class="ex-head"><div class="grow">
       <div class="ex-title"><a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a>${it.superset ? ` <span class="tag warn">Superset</span>` : ''}</div></div>
-      <button class="ex-x" data-act="rm-ex" data-i="${i}" aria-label="Remove exercise">✕</button></div>
+      <button class="ex-x sw" data-act="swap-ex" data-i="${i}" aria-label="Swap exercise" title="Swap exercise">⇄</button><button class="ex-x" data-act="rm-ex" data-i="${i}" aria-label="Remove exercise">✕</button></div>
       <div class="ex-body">
       ${chips.length ? `<div class="chips">${chips.map(([l, v]) => `<span class="chip"><small>${l}</small> ${esc(v)}</span>`).join('')}</div>` : ''}
       ${it.plan.note ? `<div class="coach">“${esc(it.plan.note)}”</div>` : ''}
@@ -248,7 +286,7 @@ views.workout = () => {
         <input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="${kind === 'time' ? 'time' : 'reps'}" value="${(kind === 'time' ? st.time : st.reps) ?? ''}" aria-label="${kind === 'time' ? 'Seconds' : 'Reps'} set ${j + 1}">
         <input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="rir" value="${st.rir ?? ''}" aria-label="RIR set ${j + 1}">
         <button class="check" data-act="toggle" data-i="${i}" data-j="${j}" aria-label="Mark set ${j + 1} done">✓</button></div>`).join('')}</div>
-      <div class="set-actions"><button class="btn small" data-act="add-set" data-i="${i}">+ Set</button>${it.sets.length > 1 ? `<button class="btn small ghost" data-act="rm-set" data-i="${i}">− Set</button>` : ''}</div></div>`;
+      <div class="set-actions"><button class="btn small" data-act="add-set" data-i="${i}">+ Set</button>${it.sets.length > 1 ? `<button class="btn small ghost" data-act="rm-set" data-i="${i}">− Set</button>` : ''}${kind !== 'time' ? `<button class="btn small ghost" data-act="plates" data-i="${i}">Plates</button>` : ''}</div></div>`;
   });
   h += `<button class="btn block" data-act="add-ex">+ Add exercise</button>
     <div class="card"><div class="title">How did it go?</div><div class="diff" style="margin:8px 0">${[1, 2, 3, 4, 5].map(n => `<button class="btn ${a.difficulty === n ? 'on' : ''}" data-act="diff" data-n="${n}">${n}</button>`).join('')}</div>
@@ -268,6 +306,8 @@ views.settings = () => {
     <div class="row"><button class="btn grow" data-act="import" data-mode="merge">Add missing</button><button class="btn danger grow" data-act="import" data-mode="replace">Replace all</button></div></div>
    <div class="card"><div class="title">Rest timer</div><p class="muted">Starts when you tick a set. Uses the rest time from the program, or the default below.</p>
     <label class="field"><span>Default rest (seconds)</span><input type="text" inputmode="numeric" id="set-rest" value="${S.settings.rest}"></label>
+    <label class="field"><span>Bar weight (kg), used by the plate calculator</span><input type="text" inputmode="decimal" id="set-bar" value="${S.settings.bar ?? 20}"></label>
+    <label class="field"><span>Plates you have (kg, per side, comma separated)</span><input type="text" id="set-plates" value="${esc(S.settings.plates || '25, 20, 15, 10, 5, 2.5, 1.25')}"></label>
     <label class="field"><span>Weight step for the + and − buttons (kg)</span><input type="text" inputmode="decimal" id="set-step" value="${S.settings.step}"></label>
     <label class="check-row"><input type="checkbox" id="set-sound" ${S.settings.sound ? 'checked' : ''}> Sound at the end</label>
     <label class="check-row"><input type="checkbox" id="set-vib" ${S.settings.vibrate ? 'checked' : ''}> Vibrate at the end (not on iPhone)</label></div>
@@ -623,6 +663,7 @@ function tickElapsed() {
 }
 window.addEventListener('hashchange', route);
 
+document.addEventListener('input', e => { if (e.target.id === 'pc-w') $('#pc-out').innerHTML = plateCalc(parseNum(e.target.value)).html; });
 // ---------- events
 view.addEventListener('input', e => {
   const t = e.target;
@@ -659,9 +700,9 @@ view.addEventListener('change', e => {
   else if (t.dataset.exmuscle) {
     const ex = S.exercises.get(t.dataset.exmuscle); if (!ex) return; ex.muscle = t.value; saveRec('exercises', ex); toast('Saved'); routeKeep();
   }
-  else if (['set-rest', 'set-sound', 'set-vib', 'set-step'].includes(t.id)) {
+  else if (['set-rest', 'set-sound', 'set-vib', 'set-step', 'set-bar', 'set-plates'].includes(t.id)) {
     const r = parseInt($('#set-rest').value, 10), st = parseNum($('#set-step').value);
-    S.settings = { ...S.settings, rest: r > 0 && r < 1800 ? r : 90, step: st > 0 && st <= 25 ? st : 2.5, sound: $('#set-sound').checked, vibrate: $('#set-vib').checked };
+    S.settings = { ...S.settings, rest: r > 0 && r < 1800 ? r : 90, step: st > 0 && st <= 25 ? st : 2.5, sound: $('#set-sound').checked, vibrate: $('#set-vib').checked, bar: (parseNum($('#set-bar').value) >= 0 && parseNum($('#set-bar').value) <= 60) ? parseNum($('#set-bar').value) : 20, plates: ($('#set-plates').value.split(/[ ,;]+/).map(parseNum).filter(x => x > 0).join(', ')) || '25, 20, 15, 10, 5, 2.5, 1.25' };
     if (t.id === 'set-sound' && t.checked) unlockAudio();
     DB.setMeta('settings', S.settings); toast('Saved');
   }
@@ -679,6 +720,13 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'add-set') { const it = S.active.items[i]; const l = it.sets[it.sets.length - 1] || {}; it.sets.push({ weight: l.weight ?? null, reps: l.reps ?? null, time: l.time ?? null, rir: l.rir ?? null, done: false }); saveActive(); route(); }
   else if (act === 'rm-set') { S.active.items[i].sets.pop(); saveActive(); route(); }
+  else if (act === 'swap-ex') {
+    if (S.active.items[i].sets.some(s => s.done)) { toast('Untick the finished sets first'); return; }
+    pickExercise(id => { const old = S.active.items[i]; S.active.items[i] = { ...newItem(id, { ...old.plan, section: old.section, superset: old.superset }), plan: old.plan }; saveActive(); closeModal(); route(); toast('Swapped for this workout only'); });
+  }
+  else if (act === 'plates') { const it = S.active.items[i]; const w = it.sets.map(s => s.weight).filter(x => x > 0).pop(); openPlates(w); }
+  else if (act === 'cal-nav') { const c = S.cal; const d = new Date(c.y, c.m + (+b.dataset.n), 1); S.cal = { y: d.getFullYear(), m: d.getMonth(), sel: null }; routeKeep(); }
+  else if (act === 'cal-day') { S.cal.sel = S.cal.sel === +b.dataset.d ? null : +b.dataset.d; routeKeep(); }
   else if (act === 'rm-ex') { S.active.items.splice(i, 1); saveActive(); route(); }
   else if (act === 'diff') { S.active.difficulty = S.active.difficulty === +b.dataset.n ? null : +b.dataset.n; saveActive(); route(); }
   else if (act === 'add-ex') pickExercise(id => { S.active.items.push(newItem(id)); saveActive(); closeModal(); route(); });
