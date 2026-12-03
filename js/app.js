@@ -223,23 +223,32 @@ views.exercise = id => {
 
 views.workout = () => {
   const a = S.active; if (!a) { location.hash = '#/'; return ''; }
-  let h = `<div class="card"><input type="text" id="wname" value="${esc(a.workoutName)}" aria-label="Workout name"><div class="muted" style="margin-top:6px">${esc(a.programName || 'No program')} · <span id="elapsed" class="mono"></span></div></div>`;
+  const totalSets = a.items.reduce((n, i) => n + i.sets.length, 0), doneSets = a.items.reduce((n, i) => n + i.sets.filter(x => x.done).length, 0);
+  let h = `<div class="card wk-head"><input type="text" class="wk-name" id="wname" value="${esc(a.workoutName)}" aria-label="Workout name">
+    <div class="chips"><span class="chip"><small>Program</small> ${esc(a.programName || 'None')}</span><span class="chip"><small>Time</small> <span id="elapsed"></span></span></div>
+    <div class="prog"><div class="prog-top"><span><b id="pdone">${doneSets}</b> of ${totalSets} sets done</span><span id="ppct">${totalSets ? Math.round(doneSets / totalSets * 100) : 0}%</span></div><div class="prog-bar"><i id="pbar" style="width:${totalSets ? doneSets / totalSets * 100 : 0}%"></i></div></div></div>`;
   a.items.forEach((it, i) => {
     const ex = S.exercises.get(it.exerciseId); const kind = ex?.kind || 'reps';
     const last = S.byEx.get(it.exerciseId)?.sessions[0];
-    const plan = [it.plan.sets ? it.plan.sets + ' sets' : '', it.plan.reps ? (kind === 'time' ? it.plan.reps + ' s' : it.plan.reps + ' reps') : '', it.plan.rir ? 'RIR ' + it.plan.rir : '', it.plan.rest ? 'rest ' + it.plan.rest + ' s' : ''].filter(Boolean).join(' · ');
-    h += `<div class="card"><div class="ex-head"><div class="grow"><div class="title"><a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a>${it.superset ? ` <span class="tag warn">Superset</span>` : ''}</div>
-      ${plan ? `<div class="hint">Plan: ${esc(plan)}</div>` : ''}${it.plan.note ? `<div class="hint">Coach note: ${esc(it.plan.note)}</div>` : ''}
-      ${last ? `<div class="hint">Last (${fmtShort(last.session.date)}): ${last.sets.map(x => setText(x, kind).replace(/<[^>]+>/g, '')).join(', ')}</div>` : ''}
-      ${(() => { const sg = suggest(it.exerciseId, it.plan); return sg ? `<div class="sugg"><b>Suggestion: ${esc(sg.text)}</b><br><span class="muted">${esc(sg.why)}</span><div style="margin-top:6px"><button class="btn small" data-act="use-sugg" data-i="${i}">Fill unticked sets</button></div></div>` : ''; })()}</div>
-      <button class="btn small ghost" data-act="rm-ex" data-i="${i}" aria-label="Remove exercise">✕</button></div>
+    const dash = v => String(v).replace(/(\d)\s*-\s*(\d)/, '$1–$2');
+    const chips = [it.plan.sets ? ['Sets', it.plan.sets] : null, it.plan.reps ? [kind === 'time' ? 'Sec' : 'Reps', dash(it.plan.reps)] : null, it.plan.rir ? ['RIR', dash(it.plan.rir)] : null, it.plan.rest ? ['Rest', it.plan.rest + ' s'] : null].filter(Boolean);
+    const lastSets = last ? last.sets.map(x => kind === 'time' ? `${x.time ?? '–'} s` : `${x.weight != null ? fmt(x.weight) : '–'}×${x.reps ?? '–'}`).join('  ·  ') : '';
+    const sg = suggest(it.exerciseId, it.plan);
+    h += `<div class="card"><div class="ex-head"><div class="grow">
+      <div class="ex-title"><a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a>${it.superset ? ` <span class="tag warn">Superset</span>` : ''}</div></div>
+      <button class="ex-x" data-act="rm-ex" data-i="${i}" aria-label="Remove exercise">✕</button></div>
+      <div class="ex-body">
+      ${chips.length ? `<div class="chips">${chips.map(([l, v]) => `<span class="chip"><small>${l}</small> ${esc(v)}</span>`).join('')}</div>` : ''}
+      ${it.plan.note ? `<div class="coach">“${esc(it.plan.note)}”</div>` : ''}
+      ${last ? `<div class="lastrow"><span class="lab">Last ${fmtShort(last.session.date)}</span><span class="v">${esc(lastSets)}</span></div>` : ''}
+      ${sg ? `<div class="sugg"><span class="arrow">↗</span><span class="t">Try ${esc(sg.text)}</span><button class="btn small" data-act="use-sugg" data-i="${i}">Fill sets</button><span class="why">${esc(sg.why)}</span></div>` : ''}</div>
       <div class="sets"><div class="set head"><span></span><span>kg</span><span>${kind === 'time' ? 'sec' : 'reps'}</span><span>RIR</span><span></span></div>
       ${it.sets.map((st, j) => `<div class="set ${st.done ? 'done' : ''}"><span class="n">${j + 1}</span>
         ${wcell(`data-i="${i}" data-j="${j}" data-f="weight"`, st.weight, `data-act="step" data-i="${i}" data-j="${j}"`, 'Weight set ' + (j + 1))}
         <input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="${kind === 'time' ? 'time' : 'reps'}" value="${(kind === 'time' ? st.time : st.reps) ?? ''}" aria-label="${kind === 'time' ? 'Seconds' : 'Reps'} set ${j + 1}">
         <input inputmode="decimal" data-i="${i}" data-j="${j}" data-f="rir" value="${st.rir ?? ''}" aria-label="RIR set ${j + 1}">
         <button class="check" data-act="toggle" data-i="${i}" data-j="${j}" aria-label="Mark set ${j + 1} done">✓</button></div>`).join('')}</div>
-      <div class="row" style="margin-top:8px"><button class="btn small" data-act="add-set" data-i="${i}">+ Set</button>${it.sets.length > 1 ? `<button class="btn small ghost" data-act="rm-set" data-i="${i}">− Set</button>` : ''}</div></div>`;
+      <div class="set-actions"><button class="btn small" data-act="add-set" data-i="${i}">+ Set</button>${it.sets.length > 1 ? `<button class="btn small ghost" data-act="rm-set" data-i="${i}">− Set</button>` : ''}</div></div>`;
   });
   h += `<button class="btn block" data-act="add-ex">+ Add exercise</button>
     <div class="card"><div class="title">How did it go?</div><div class="diff" style="margin:8px 0">${[1, 2, 3, 4, 5].map(n => `<button class="btn ${a.difficulty === n ? 'on' : ''}" data-act="diff" data-n="${n}">${n}</button>`).join('')}</div>
@@ -577,6 +586,11 @@ function route() {
   if (name === 'workout') tickElapsed();
   updateWakeLock(name === 'workout' && !!S.active);
 }
+function updateProgress() {
+  const a = S.active; if (!a || !$('#pbar')) return;
+  const total = a.items.reduce((n, i) => n + i.sets.length, 0), done = a.items.reduce((n, i) => n + i.sets.filter(x => x.done).length, 0);
+  $('#pdone').textContent = done; $('#ppct').textContent = (total ? Math.round(done / total * 100) : 0) + '%'; $('#pbar').style.width = (total ? done / total * 100 : 0) + '%';
+}
 function tickElapsed() {
   clearInterval(tickElapsed.t);
   const f = () => { const el = $('#elapsed'); if (!el || !S.active) return clearInterval(tickElapsed.t); const m = Math.floor((Date.now() - S.active.startedAt) / 60000); el.textContent = m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
@@ -635,7 +649,7 @@ document.addEventListener('click', async e => {
   else if (act === 'start-empty') { startWorkout(null, null); }
   else if (act === 'toggle') {
     const it = S.active.items[i], st = it.sets[j]; st.done = !st.done; saveActive();
-    b.closest('.set').classList.toggle('done', st.done);
+    b.closest('.set').classList.toggle('done', st.done); updateProgress();
     if (st.done) { unlockAudio(); startRest(parseInt(it.plan.rest, 10) || S.settings.rest); }
   }
   else if (act === 'add-set') { const it = S.active.items[i]; const l = it.sets[it.sets.length - 1] || {}; it.sets.push({ weight: l.weight ?? null, reps: l.reps ?? null, time: l.time ?? null, rir: l.rir ?? null, done: false }); saveActive(); route(); }
