@@ -1,6 +1,6 @@
 // Offline cache for the app shell. Bump VERSION whenever any app file changes.
-const VERSION = 'trainlog-v5';
-const FILES = ['./', 'index.html', 'style.css', 'js/db.js', 'js/app.js', 'manifest.webmanifest',
+const VERSION = 'trainlog-v6';
+const FILES = ['./', 'index.html', 'style.css', 'js/db.js', 'js/sync.js', 'js/app.js', 'manifest.webmanifest',
                'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => {
   // cache:'reload' skips the browser's HTTP cache so a new version always gets fresh files.
@@ -12,6 +12,6 @@ self.addEventListener('activate', e => {
     .then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return; // never touch GitHub API calls
   e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request)));
 });

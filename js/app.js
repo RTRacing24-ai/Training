@@ -80,6 +80,12 @@ function sessionPRs(s) {
   }
   return prs;
 }
+const STORE_NAMES = ['exercises', 'programs', 'sessions', 'bodyweight'];
+async function saveRec(store, rec) { rec.updatedAt = Date.now(); await DB.put(store, rec); Sync.schedule(); }
+async function delRec(store, id) {
+  await DB.del(store, id);
+  const t = (await DB.getMeta('tombstones')) || {}; t[store + ':' + id] = Date.now(); await DB.setMeta('tombstones', t); Sync.schedule();
+}
 const saveActive = () => S.active ? DB.setMeta('active', S.active) : DB.delMeta('active');
 
 // ---------- active workout
@@ -110,7 +116,7 @@ async function finishWorkout() {
   }
   const session = { id: a.id, date: localIso(new Date(a.startedAt)), programId: a.programId, workoutId: a.workoutId, programName: a.programName, workoutName: a.workoutName,
     durationMin: Math.round((Date.now() - a.startedAt) / 6000) / 10, difficulty: a.difficulty, note: a.note.trim(), sets, source: 'app' };
-  await DB.put('sessions', session);
+  await saveRec('sessions', session);
   S.active = null; await saveActive(); stopRest();
   S.sessions.push(session); S.sessions.sort((x, y) => y.date.localeCompare(x.date)); buildIndex();
   closeModal(); toast('Workout saved'); location.hash = '#/session/' + session.id;
@@ -246,6 +252,7 @@ views.settings = () => {
   const nSets = S.sessions.reduce((n, s) => n + s.sets.length, 0);
   return `<div class="card"><div class="title">Your data (stored on this device)</div><div class="stat-row" style="margin-top:6px"><span class="stat"><b>${S.sessions.length}</b> sessions</span><span class="stat"><b>${nSets}</b> sets</span><span class="stat"><b>${S.programs.length}</b> programs</span><span class="stat"><b>${S.exercises.size}</b> exercises</span><span class="stat"><b>${S.bw.length}</b> weight entries</span></div>
     <p class="muted">Last backup: ${S.lastExport ? new Date(S.lastExport).toLocaleString('en-GB') : 'never'}</p></div>
+   ${syncCard()}
    <div class="card"><div class="title">Backup</div><p class="muted">Saves everything to one JSON file. Keep copies somewhere safe. Use the same file to move data between phone and PC.</p><button class="btn primary block" data-act="export">Export backup</button></div>
    <div class="card"><div class="title">Import</div><p class="muted"><b>Add missing</b> keeps what you have and adds anything new from the file. <b>Replace all</b> erases this device first.</p>
     <div class="row"><button class="btn grow" data-act="import" data-mode="merge">Add missing</button><button class="btn danger grow" data-act="import" data-mode="replace">Replace all</button></div></div>
@@ -362,7 +369,7 @@ views.progress = () => {
 
 
 // ---------- programs: list and editor
-const saveProgram = prog => DB.put('programs', prog);
+const saveProgram = prog => saveRec('programs', prog);
 let progTimer;
 const saveProgramSoon = prog => { clearTimeout(progTimer); progTimer = setTimeout(() => saveProgram(prog), 300); };
 const curProg = () => S.programs.find(p => p.id === S.editing);
@@ -533,9 +540,26 @@ async function saveEdit() {
   const date = e.date.length === 16 ? e.date + ':00' : e.date;
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(date)) return toast('Pick a valid date and time');
   const out = { ...s, date, workoutName: e.workoutName.trim() || s.workoutName, note: e.note.trim(), difficulty: e.difficulty, durationMin: e.durationMin, sets, edited: true };
-  await DB.put('sessions', out);
+  await saveRec('sessions', out);
   S.sessions = S.sessions.map(x => x.id === out.id ? out : x).sort((a, b) => b.date.localeCompare(a.date)); buildIndex();
   S.edit = null; toast('Changes saved'); location.hash = '#/session/' + out.id;
+}
+
+
+function syncCard() {
+  const st = Sync.status();
+  if (st.connected) {
+    return `<div class="card"><div class="title">Sync between devices</div>
+      <p class="muted">Connected to <b>${esc(st.repo)}</b>.<br>${st.running ? 'Syncing now...' : st.lastSync ? 'Last sync: ' + new Date(st.lastSync).toLocaleString('en-GB') : 'Not synced yet.'}</p>
+      ${st.error ? `<div class="banner" style="margin-bottom:10px">${esc(st.error)}</div>` : ''}
+      <div class="row" style="flex-wrap:wrap"><button class="btn primary grow" data-act="sync-now">Sync now</button><button class="btn danger grow" data-act="sync-off">Disconnect this device</button></div>
+      <p class="muted" style="margin-bottom:0">Sync runs when you open the app and a few seconds after you save something. Disconnecting removes the token from this device only.</p></div>`;
+  }
+  return `<div class="card"><div class="title">Sync between devices</div>
+    <p class="muted">Keeps your phone and PC in step through a <b>private</b> GitHub repository that only you can open. Set it up once on each device.</p>
+    <label class="field"><span>Private repository (owner/name)</span><input type="text" id="sync-repo" placeholder="your-name/trainlog-data" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+    <label class="field" style="margin-top:8px"><span>Access token</span><input type="password" id="sync-token" autocomplete="off" placeholder="github_pat_..."></label>
+    <button class="btn primary block" style="margin-top:10px" data-act="sync-connect">Connect and sync</button></div>`;
 }
 
 // ---------- routing and render
@@ -594,7 +618,7 @@ view.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'progpick') { S.ui = { ...S.ui, programId: t.value }; route(); }
   else if (t.dataset.exmuscle) {
-    const ex = S.exercises.get(t.dataset.exmuscle); if (!ex) return; ex.muscle = t.value; DB.put('exercises', ex); toast('Saved'); routeKeep();
+    const ex = S.exercises.get(t.dataset.exmuscle); if (!ex) return; ex.muscle = t.value; saveRec('exercises', ex); toast('Saved'); routeKeep();
   }
   else if (['set-rest', 'set-sound', 'set-vib', 'set-step'].includes(t.id)) {
     const r = parseInt($('#set-rest').value, 10), st = parseNum($('#set-step').value);
@@ -629,7 +653,7 @@ document.addEventListener('click', async e => {
   else if (act === 'pick') S.pickCb(b.dataset.id);
   else if (act === 'create-ex') createExercise();
   else if (act === 'del-session') modal(`<div class="title">Delete this session?</div><p class="muted">This cannot be undone. Export a backup first if unsure.</p><button class="btn danger" data-act="del-go" data-id="${b.dataset.id}">Delete</button><button class="btn" data-act="close">Cancel</button>`);
-  else if (act === 'del-go') { await DB.del('sessions', b.dataset.id); S.sessions = S.sessions.filter(s => s.id !== b.dataset.id); buildIndex(); closeModal(); toast('Deleted'); location.hash = '#/history'; }
+  else if (act === 'del-go') { await delRec('sessions', b.dataset.id); S.sessions = S.sessions.filter(s => s.id !== b.dataset.id); buildIndex(); closeModal(); toast('Deleted'); location.hash = '#/history'; }
   else if (act === 'metric' || act === 'range') { const y = window.scrollY; S.ui = { ...S.ui, [act]: b.dataset.v }; route(); window.scrollTo(0, y); }
   else if (act === 'new-prog') {
     const pr = { id: uid(), name: 'New program', createdAt: new Date().toISOString(), workouts: [{ id: uid(), name: 'Workout 1', items: [] }] };
@@ -642,7 +666,7 @@ document.addEventListener('click', async e => {
   }
   else if (act === 'use-prog') { S.ui = { ...S.ui, programId: b.dataset.id }; location.hash = '#/'; toast('Program selected'); }
   else if (act === 'del-prog') modal(`<div class="title">Delete this program?</div><p class="muted">Your workout history stays. Only the plan is removed.</p><button class="btn danger" data-act="del-prog-go" data-id="${b.dataset.id}">Delete program</button><button class="btn" data-act="close">Cancel</button>`);
-  else if (act === 'del-prog-go') { await DB.del('programs', b.dataset.id); S.programs = S.programs.filter(x => x.id !== b.dataset.id); if (S.ui?.programId === b.dataset.id) S.ui = { ...S.ui, programId: null }; closeModal(); toast('Program deleted'); location.hash = '#/programs'; }
+  else if (act === 'del-prog-go') { await delRec('programs', b.dataset.id); S.programs = S.programs.filter(x => x.id !== b.dataset.id); if (S.ui?.programId === b.dataset.id) S.ui = { ...S.ui, programId: null }; closeModal(); toast('Program deleted'); location.hash = '#/programs'; }
   else if (act === 'add-w') { const pr = curProg(); pr.workouts.push({ id: uid(), name: 'Workout ' + (pr.workouts.length + 1), items: [] }); await saveProgram(pr); routeKeep(); }
   else if (act === 'mv-w') { const pr = curProg(), wi = +b.dataset.w, d = +b.dataset.d; [pr.workouts[wi], pr.workouts[wi + d]] = [pr.workouts[wi + d], pr.workouts[wi]]; await saveProgram(pr); routeKeep(); }
   else if (act === 'del-w') modal(`<div class="title">Delete this workout?</div><p class="muted">It is removed from the program. History stays.</p><button class="btn danger" data-act="del-w-go" data-w="${b.dataset.w}">Delete workout</button><button class="btn" data-act="close">Cancel</button>`);
@@ -655,9 +679,9 @@ document.addEventListener('click', async e => {
     if (kg == null || kg < 20 || kg > 400) return toast('Enter a weight between 20 and 400 kg');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('Pick a date');
     const rec = { id: 'bw_' + date, date, kg: Math.round(kg * 10) / 10 };
-    await DB.put('bodyweight', rec); S.bw = S.bw.filter(x => x.id !== rec.id).concat(rec).sort((a, b) => a.date.localeCompare(b.date)); toast('Saved'); routeKeep();
+    await saveRec('bodyweight', rec); S.bw = S.bw.filter(x => x.id !== rec.id).concat(rec).sort((a, b) => a.date.localeCompare(b.date)); toast('Saved'); routeKeep();
   }
-  else if (act === 'bw-del') { await DB.del('bodyweight', b.dataset.id); S.bw = S.bw.filter(x => x.id !== b.dataset.id); routeKeep(); }
+  else if (act === 'bw-del') { await delRec('bodyweight', b.dataset.id); S.bw = S.bw.filter(x => x.id !== b.dataset.id); routeKeep(); }
   else if (act === 'bw-range') { S.ui = { ...S.ui, bwRange: b.dataset.v }; routeKeep(); }
   else if (act === 'step') { const st = S.active.items[i].sets[j]; st.weight = stepW(st.weight, +b.dataset.d); saveActive(); b.closest('.wcell').querySelector('input').value = st.weight; }
   else if (act === 'use-sugg') {
@@ -673,6 +697,16 @@ document.addEventListener('click', async e => {
   else if (act === 'ediff') { S.edit.difficulty = S.edit.difficulty === +b.dataset.n ? null : +b.dataset.n; routeKeep(); }
   else if (act === 'esave') saveEdit();
   else if (act === 'ecancel') { const id = S.edit?.id; S.edit = null; location.hash = id ? '#/session/' + id : '#/history'; }
+  else if (act === 'sync-connect') {
+    const repo = $('#sync-repo').value, token = $('#sync-token').value;
+    toast('Connecting...');
+    try { await Sync.connect(repo, token, S.ui?.syncApi); toast('Connected and synced'); }
+    catch (err) { modal(`<div class="title">Could not connect</div><p class="muted">${esc(err.message)}</p><button class="btn" data-act="close">OK</button>`); }
+    route();
+  }
+  else if (act === 'sync-now') { toast('Syncing...'); await Sync.syncNow(); const e = Sync.status().error; toast(e ? 'Sync failed, see Settings' : 'Synced'); route(); }
+  else if (act === 'sync-off') modal(`<div class="title">Disconnect this device?</div><p class="muted">Your data stays on this device. It just stops syncing, and the token is removed from here.</p><button class="btn danger" data-act="sync-off-go">Disconnect</button><button class="btn" data-act="close">Cancel</button>`);
+  else if (act === 'sync-off-go') { await Sync.disconnect(); closeModal(); toast('Disconnected'); route(); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
   else if (act === 'persist') { const ok = navigator.storage?.persist ? await navigator.storage.persist() : false; $('#persist').textContent = ok ? 'Done. The browser will keep your data.' : 'The browser did not grant this. Installing the app to your home screen usually helps.'; }
@@ -697,7 +731,7 @@ function pickExercise(onPick) {
 async function createExercise() {
   const name = ($('#pkq').value || '').trim(); if (!name) return;
   const ex = { id: 'c_' + uid(), name, kind: 'reps', muscle: '', secondary: [], equipment: '', notes: '' };
-  await DB.put('exercises', ex); S.exercises.set(ex.id, ex);
+  await saveRec('exercises', ex); S.exercises.set(ex.id, ex);
   S.pickCb(ex.id);
 }
 
@@ -716,14 +750,22 @@ function importData(mode) {
     try {
       const d = JSON.parse(await f.text());
       if (d.app !== 'trainlog' || !Array.isArray(d.sessions) || !Array.isArray(d.exercises)) throw new Error('This is not a TrainLog file. Use the file made by convert_backup.py or an app export.');
-      if (mode === 'replace') { for (const s of ['exercises', 'programs', 'sessions', 'bodyweight']) await DB.clear(s); }
+      const now = Date.now();
+      if (mode === 'replace') {
+        const tomb = (await DB.getMeta('tombstones')) || {};
+        const incoming = { exercises: d.exercises, programs: d.programs || [], sessions: d.sessions, bodyweight: d.bodyweight || [] };
+        for (const s of STORE_NAMES) { const keep = new Set(incoming[s].map(x => x.id)); for (const r of await DB.all(s)) if (!keep.has(r.id)) tomb[s + ':' + r.id] = now; }
+        await DB.setMeta('tombstones', tomb);
+        for (const s of STORE_NAMES) await DB.clear(s);
+      }
       const have = {};
       for (const s of ['exercises', 'programs', 'sessions', 'bodyweight']) have[s] = new Set(mode === 'replace' ? [] : (await DB.all(s)).map(x => x.id));
       const add = (store, arr) => arr.filter(x => !have[store].has(x.id));
       const ne = add('exercises', d.exercises), np = add('programs', d.programs || []), ns = add('sessions', d.sessions);
       const nb = add('bodyweight', d.bodyweight || []);
+      [ne, np, ns, nb].forEach(a => a.forEach(r => { r.updatedAt = now + 1; }));
       await DB.putMany('exercises', ne); await DB.putMany('programs', np); await DB.putMany('sessions', ns); await DB.putMany('bodyweight', nb);
-      await load(); route();
+      await load(); route(); Sync.schedule();
       toast(`Imported ${ns.length} sessions, ${np.length} programs, ${ne.length} exercises${nb.length ? ', ' + nb.length + ' weight entries' : ''}`);
     } catch (err) { modal(`<div class="title">Import failed</div><p class="muted">${esc(err.message)}</p><button class="btn" data-act="close">OK</button>`); }
   };
@@ -733,7 +775,11 @@ function importData(mode) {
 // ---------- start
 (async function init() {
   try { await load(); } catch (e) { view.innerHTML = `<div class="card">Could not open local storage: ${esc(e.message)}. Private browsing may block it.</div>`; return; }
+  await Sync.init();
   if (!location.hash) location.hash = '#/';
   route();
+  Sync.syncNow();
+  window.addEventListener('online', () => Sync.syncNow());
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.maybeSync(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 })();

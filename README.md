@@ -23,3 +23,14 @@ Do this on every device. Each device has its own data.
 
 ## Updating the app
 After changing any file, edit `VERSION` in sw.js (for example trainlog-v2) so devices fetch the new files.
+
+## Sync between phone and PC (optional)
+Uses a second, PRIVATE GitHub repository that only holds your data file.
+1. github.com > New repository > name it `trainlog-data` > choose **Private** > tick "Add a README" > Create.
+2. GitHub > your profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.
+   Name: TrainLog. Expiration: your choice (you must make a new token when it expires).
+   Repository access: **Only select repositories** > trainlog-data.
+   Repository permissions: **Contents = Read and write**. Generate and copy the token.
+3. In the app: Settings > Sync between devices > enter `your-name/trainlog-data` and paste the token > Connect and sync.
+4. Repeat step 3 on every device (make one token and paste it on each, or one token per device).
+The app refuses to connect to a public repository. Treat the token like a password.
