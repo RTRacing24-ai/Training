@@ -3,7 +3,7 @@
    Entities: exercises {id,name,kind,muscle,...}, programs {id,name,workouts[{id,name,items[]}]},
    sessions {id,date,programName,workoutName,sets[{exerciseId,set,reps,weight,rir,time}],note,difficulty,durationMin}. */
 
-const S = { exercises: new Map(), programs: [], sessions: [], byEx: new Map(), active: null, lastExport: null };
+const S = { exercises: new Map(), programs: [], sessions: [], bw: [], byEx: new Map(), active: null, lastExport: null, settings: { rest: 90, sound: true, vibrate: true } };
 const $ = s => document.querySelector(s);
 const view = $('#view');
 
@@ -34,7 +34,9 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeM
 
 // ---------- data
 async function load() {
-  const [ex, pr, se] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions')]);
+  const [ex, pr, se, bw] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions'), DB.all('bodyweight')]);
+  S.bw = bw.sort((a, b) => a.date.localeCompare(b.date));
+  S.settings = { rest: 90, sound: true, vibrate: true, ...((await DB.getMeta('settings')) || {}) };
   S.exercises = new Map(ex.map(e => [e.id, e]));
   S.programs = pr.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   S.sessions = se.sort((a, b) => b.date.localeCompare(a.date));
@@ -109,7 +111,7 @@ async function finishWorkout() {
   const session = { id: a.id, date: localIso(new Date(a.startedAt)), programId: a.programId, workoutId: a.workoutId, programName: a.programName, workoutName: a.workoutName,
     durationMin: Math.round((Date.now() - a.startedAt) / 6000) / 10, difficulty: a.difficulty, note: a.note.trim(), sets, source: 'app' };
   await DB.put('sessions', session);
-  S.active = null; await saveActive();
+  S.active = null; await saveActive(); stopRest();
   S.sessions.push(session); S.sessions.sort((x, y) => y.date.localeCompare(x.date)); buildIndex();
   closeModal(); toast('Workout saved'); location.hash = '#/session/' + session.id;
 }
@@ -241,11 +243,15 @@ views.workout = () => {
 
 views.settings = () => {
   const nSets = S.sessions.reduce((n, s) => n + s.sets.length, 0);
-  return `<div class="card"><div class="title">Your data (stored on this device)</div><div class="stat-row" style="margin-top:6px"><span class="stat"><b>${S.sessions.length}</b> sessions</span><span class="stat"><b>${nSets}</b> sets</span><span class="stat"><b>${S.programs.length}</b> programs</span><span class="stat"><b>${S.exercises.size}</b> exercises</span></div>
+  return `<div class="card"><div class="title">Your data (stored on this device)</div><div class="stat-row" style="margin-top:6px"><span class="stat"><b>${S.sessions.length}</b> sessions</span><span class="stat"><b>${nSets}</b> sets</span><span class="stat"><b>${S.programs.length}</b> programs</span><span class="stat"><b>${S.exercises.size}</b> exercises</span><span class="stat"><b>${S.bw.length}</b> weight entries</span></div>
     <p class="muted">Last backup: ${S.lastExport ? new Date(S.lastExport).toLocaleString('en-GB') : 'never'}</p></div>
    <div class="card"><div class="title">Backup</div><p class="muted">Saves everything to one JSON file. Keep copies somewhere safe. Use the same file to move data between phone and PC.</p><button class="btn primary block" data-act="export">Export backup</button></div>
    <div class="card"><div class="title">Import</div><p class="muted"><b>Add missing</b> keeps what you have and adds anything new from the file. <b>Replace all</b> erases this device first.</p>
     <div class="row"><button class="btn grow" data-act="import" data-mode="merge">Add missing</button><button class="btn danger grow" data-act="import" data-mode="replace">Replace all</button></div></div>
+   <div class="card"><div class="title">Rest timer</div><p class="muted">Starts when you tick a set. Uses the rest time from the program, or the default below.</p>
+    <label class="field"><span>Default rest (seconds)</span><input type="text" inputmode="numeric" id="set-rest" value="${S.settings.rest}"></label>
+    <label class="check-row"><input type="checkbox" id="set-sound" ${S.settings.sound ? 'checked' : ''}> Sound at the end</label>
+    <label class="check-row"><input type="checkbox" id="set-vib" ${S.settings.vibrate ? 'checked' : ''}> Vibrate at the end (not on iPhone)</label></div>
    <div class="card"><div class="title">Storage</div><p class="muted" id="persist">Ask the browser not to delete this data when space runs low.</p><button class="btn block" data-act="persist">Protect my data</button></div>
    <div class="muted" style="text-align:center">TrainLog v1 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
 };
@@ -313,8 +319,24 @@ function exercisePoints(id, metric) {
 const RANGES = { all: ['All', 0], y1: ['1 year', 365], m6: ['6 months', 183], m3: ['3 months', 92] };
 const btnGroup = (act, opts, cur) => `<div class="row" style="flex-wrap:wrap;gap:6px">${opts.map(([k, l]) => `<button class="btn small ${cur === k ? 'primary' : ''}" data-act="${act}" data-v="${k}">${l}</button>`).join('')}</div>`;
 
+
+const todayStr = () => localIso().slice(0, 10);
+function bodyweightCard() {
+  const rg = S.ui?.bwRange || 'all'; const days = RANGES[rg][1];
+  const pts = S.bw.map(b => ({ x: new Date(b.date + 'T12:00:00').getTime(), y: b.kg })).filter(p => !days || p.x >= Date.now() - days * 864e5);
+  const latest = S.bw[S.bw.length - 1];
+  const prev = S.bw.length > 1 ? S.bw[S.bw.length - 2] : null;
+  const diff = latest && prev ? Math.round((latest.kg - prev.kg) * 10) / 10 : null;
+  return `<div class="card"><div class="title">Bodyweight</div>
+    <div class="muted">${latest ? `Latest: <b>${fmt(latest.kg)} kg</b> on ${fmtShort(latest.date + 'T12:00:00')}${diff != null ? ` (${diff > 0 ? '+' : ''}${diff} kg since the entry before)` : ''}` : 'No entries yet. Add your first below.'}</div>
+    <div class="row" style="margin:10px 0;flex-wrap:wrap;align-items:flex-end"><label class="field grow" style="min-width:110px"><span>Weight (kg)</span><input type="text" inputmode="decimal" id="bwkg" placeholder="e.g. 82.5"></label>
+      <label class="field grow" style="min-width:140px"><span>Date</span><input type="date" id="bwdate" value="${todayStr()}"></label><button class="btn primary" data-act="bw-add">Save</button></div>
+    ${S.bw.length ? `${btnGroup('bw-range', Object.entries(RANGES).map(([k, v]) => [k, v[0]]), rg)}<div style="margin-top:10px">${lineChart(pts, 'kg')}</div>
+    <details style="margin-top:8px"><summary>All entries (${S.bw.length})</summary><div class="scroll-x"><table><tbody>${[...S.bw].reverse().map(b => `<tr><td>${fmtShort(b.date + 'T12:00:00')}</td><td>${fmt(b.kg)} kg</td><td style="text-align:right"><button class="btn small ghost danger" data-act="bw-del" data-id="${b.id}" aria-label="Delete entry">Delete</button></td></tr>`).join('')}</tbody></table></div></details>` : ''}</div>`;
+}
+
 views.progress = () => {
-  if (!S.sessions.length) return `<div class="card muted">Nothing to show yet. Import your history or log a workout first.</div>`;
+  if (!S.sessions.length) return bodyweightCard() + `<div class="card muted">No training data yet. Import your history or log a workout to see charts here.</div>`;
   const now = new Date(); const mon = mondayOf(now); const weeks = [];
   for (let i = 25; i >= 0; i--) { const d = new Date(mon); d.setDate(d.getDate() - 7 * i); weeks.push({ d, v: 0, n: 0 }); }
   for (const s of S.sessions) {
@@ -328,7 +350,7 @@ views.progress = () => {
   for (const s of S.sessions) { for (const p of sessionPRs(s)) { recent.push({ s, p }); } if (recent.length >= 40) break; }
   const recentShow = recent.slice(0, 12);
   const best = [...S.byEx.entries()].filter(([id, r]) => r.bestE1rm > 0).sort((a, b) => b[1].bestE1rm - a[1].bestE1rm).slice(0, 12);
-  return `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
+  return bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
     <div class="stat-row" style="margin-top:8px"><span class="stat">last 4 weeks <b>${sum(last4, 'n')}</b> sessions</span><span class="stat"><b>${(sum(last12, 'n') / 12).toFixed(1)}</b> sessions per week (12 wk avg)</span></div></div>
    <h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
     <div class="muted" style="margin-top:8px">Est. 1RM is calculated by the app (Epley formula, sets of 1 to 12 reps). It is not HubFit's number.</div></div>
@@ -382,6 +404,41 @@ views.program = id => {
   return h;
 };
 
+
+// ---------- rest timer and screen wake lock
+let audioCtx = null, restTimer = null, wakeLock = null;
+function unlockAudio() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch { } }
+function beep() {
+  if (S.settings.sound && audioCtx) {
+    [0, 0.25, 0.5].forEach(t => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+      const now = audioCtx.currentTime + t; g.gain.setValueAtTime(0.2, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.18); o.start(now); o.stop(now + 0.2); });
+  }
+  if (S.settings.vibrate && navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+}
+const mmss = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+function startRest(sec) {
+  if (!sec || sec <= 0) return;
+  S.rest = { end: Date.now() + sec * 1000, fired: false };
+  const el = $('#rest'); el.hidden = false; el.className = 'restbar';
+  el.innerHTML = `<span class="muted" style="color:inherit;opacity:.85">Rest</span><span class="t" id="restt"></span><button class="btn" data-act="rest-add" data-s="-15">−15</button><button class="btn" data-act="rest-add" data-s="15">+15</button><button class="btn" data-act="rest-skip">Skip</button>`;
+  clearInterval(restTimer); restTimer = setInterval(tickRest, 250); tickRest();
+}
+function tickRest() {
+  const r = S.rest; const el = $('#rest'); if (!r) return stopRest();
+  const left = Math.ceil((r.end - Date.now()) / 1000);
+  if (left > 0) { const t = $('#restt'); if (t) t.textContent = mmss(left); return; }
+  if (!r.fired) { r.fired = true; beep(); el.classList.add('over'); const t = $('#restt'); if (t) t.textContent = 'Go!'; r.hideAt = Date.now() + 6000; }
+  if (Date.now() > r.hideAt) stopRest();
+}
+function stopRest() { clearInterval(restTimer); S.rest = null; const el = $('#rest'); el.hidden = true; el.innerHTML = ''; }
+async function updateWakeLock(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { updateWakeLock(location.hash === '#/workout' && !!S.active); if (S.rest) tickRest(); } });
+
 // ---------- routing and render
 const routeKeep = () => { const y = window.scrollY; route(); window.scrollTo(0, y); };
 function route() {
@@ -395,6 +452,7 @@ function route() {
   view.innerHTML = (views[key] || views.home)(arg);
   window.scrollTo(0, 0);
   if (name === 'workout') tickElapsed();
+  updateWakeLock(name === 'workout' && !!S.active);
 }
 function tickElapsed() {
   clearInterval(tickElapsed.t);
@@ -428,7 +486,15 @@ function rerenderKeepFocus(id) {
   const cur = $('#' + id); const pos = cur.selectionStart; route(); const n = $('#' + id); n.focus(); try { n.setSelectionRange(pos, pos); } catch { }
 }
 view.addEventListener('change', e => {
-  if (e.target.id === 'progpick') { S.ui = { ...S.ui, programId: e.target.value }; route(); }
+  const t = e.target;
+  if (t.id === 'progpick') { S.ui = { ...S.ui, programId: t.value }; route(); }
+  else if (t.id === 'set-rest' || t.id === 'set-sound' || t.id === 'set-vib') {
+    const r = parseInt(t.value, 10);
+    S.settings = { ...S.settings, rest: t.id === 'set-rest' ? (r > 0 && r < 1800 ? r : 90) : S.settings.rest,
+      sound: $('#set-sound').checked, vibrate: $('#set-vib').checked };
+    if (t.id === 'set-sound' && t.checked) unlockAudio();
+    DB.setMeta('settings', S.settings); toast('Saved');
+  }
 });
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -437,8 +503,9 @@ document.addEventListener('click', async e => {
   else if (act === 'start') { if (S.active && !confirm2('Replace')) return; startWorkout(b.dataset.p, b.dataset.w); }
   else if (act === 'start-empty') { startWorkout(null, null); }
   else if (act === 'toggle') {
-    const st = S.active.items[i].sets[j]; st.done = !st.done; saveActive();
+    const it = S.active.items[i], st = it.sets[j]; st.done = !st.done; saveActive();
     b.closest('.set').classList.toggle('done', st.done);
+    if (st.done) { unlockAudio(); startRest(parseInt(it.plan.rest, 10) || S.settings.rest); }
   }
   else if (act === 'add-set') { const it = S.active.items[i]; const l = it.sets[it.sets.length - 1] || {}; it.sets.push({ weight: l.weight ?? null, reps: l.reps ?? null, time: l.time ?? null, rir: l.rir ?? null, done: false }); saveActive(); route(); }
   else if (act === 'rm-set') { S.active.items[i].sets.pop(); saveActive(); route(); }
@@ -448,7 +515,9 @@ document.addEventListener('click', async e => {
   else if (act === 'finish') confirmFinish();
   else if (act === 'finish-go') finishWorkout();
   else if (act === 'discard') modal(`<div class="title">Discard this workout?</div><p class="muted">Everything you entered in it will be lost.</p><button class="btn danger" data-act="discard-go">Discard</button><button class="btn" data-act="close">Keep it</button>`);
-  else if (act === 'discard-go') { S.active = null; await saveActive(); closeModal(); location.hash = '#/'; }
+  else if (act === 'discard-go') { S.active = null; await saveActive(); stopRest(); closeModal(); location.hash = '#/'; }
+  else if (act === 'rest-skip') stopRest();
+  else if (act === 'rest-add') { if (S.rest) { S.rest.end += +b.dataset.s * 1000; S.rest.fired = false; $('#rest').className = 'restbar'; tickRest(); } }
   else if (act === 'close') closeModal();
   else if (act === 'pick') S.pickCb(b.dataset.id);
   else if (act === 'create-ex') createExercise();
@@ -474,6 +543,15 @@ document.addEventListener('click', async e => {
   else if (act === 'add-pex') { const wi = +b.dataset.w; pickExercise(async id => { const pr = curProg(); pr.workouts[wi].items.push({ exerciseId: id, section: '', superset: null, sets: 3, reps: S.exercises.get(id)?.kind === 'time' ? '30' : '8-12', rest: '90', rir: '1-2', note: '' }); await saveProgram(pr); closeModal(); routeKeep(); }); }
   else if (act === 'rm-pex') { const pr = curProg(); pr.workouts[+b.dataset.w].items.splice(i, 1); await saveProgram(pr); routeKeep(); }
   else if (act === 'mv-pex') { const pr = curProg(), it = pr.workouts[+b.dataset.w].items, d = +b.dataset.d; [it[i], it[i + d]] = [it[i + d], it[i]]; await saveProgram(pr); routeKeep(); }
+  else if (act === 'bw-add') {
+    const kg = parseNum($('#bwkg').value), date = $('#bwdate').value;
+    if (kg == null || kg < 20 || kg > 400) return toast('Enter a weight between 20 and 400 kg');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return toast('Pick a date');
+    const rec = { id: 'bw_' + date, date, kg: Math.round(kg * 10) / 10 };
+    await DB.put('bodyweight', rec); S.bw = S.bw.filter(x => x.id !== rec.id).concat(rec).sort((a, b) => a.date.localeCompare(b.date)); toast('Saved'); routeKeep();
+  }
+  else if (act === 'bw-del') { await DB.del('bodyweight', b.dataset.id); S.bw = S.bw.filter(x => x.id !== b.dataset.id); routeKeep(); }
+  else if (act === 'bw-range') { S.ui = { ...S.ui, bwRange: b.dataset.v }; routeKeep(); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
   else if (act === 'persist') { const ok = navigator.storage?.persist ? await navigator.storage.persist() : false; $('#persist').textContent = ok ? 'Done. The browser will keep your data.' : 'The browser did not grant this. Installing the app to your home screen usually helps.'; }
@@ -504,7 +582,7 @@ async function createExercise() {
 
 // ---------- backup
 async function exportData() {
-  const data = { app: 'trainlog', version: 1, exportedAt: new Date().toISOString(), exercises: [...S.exercises.values()], programs: S.programs, sessions: S.sessions };
+  const data = { app: 'trainlog', version: 1, exportedAt: new Date().toISOString(), exercises: [...S.exercises.values()], programs: S.programs, sessions: S.sessions, bodyweight: S.bw };
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `trainlog-backup-${localIso().slice(0, 10)}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -517,14 +595,15 @@ function importData(mode) {
     try {
       const d = JSON.parse(await f.text());
       if (d.app !== 'trainlog' || !Array.isArray(d.sessions) || !Array.isArray(d.exercises)) throw new Error('This is not a TrainLog file. Use the file made by convert_backup.py or an app export.');
-      if (mode === 'replace') { for (const s of ['exercises', 'programs', 'sessions']) await DB.clear(s); }
+      if (mode === 'replace') { for (const s of ['exercises', 'programs', 'sessions', 'bodyweight']) await DB.clear(s); }
       const have = {};
-      for (const s of ['exercises', 'programs', 'sessions']) have[s] = new Set(mode === 'replace' ? [] : (await DB.all(s)).map(x => x.id));
+      for (const s of ['exercises', 'programs', 'sessions', 'bodyweight']) have[s] = new Set(mode === 'replace' ? [] : (await DB.all(s)).map(x => x.id));
       const add = (store, arr) => arr.filter(x => !have[store].has(x.id));
       const ne = add('exercises', d.exercises), np = add('programs', d.programs || []), ns = add('sessions', d.sessions);
-      await DB.putMany('exercises', ne); await DB.putMany('programs', np); await DB.putMany('sessions', ns);
+      const nb = add('bodyweight', d.bodyweight || []);
+      await DB.putMany('exercises', ne); await DB.putMany('programs', np); await DB.putMany('sessions', ns); await DB.putMany('bodyweight', nb);
       await load(); route();
-      toast(`Imported ${ns.length} sessions, ${np.length} programs, ${ne.length} exercises`);
+      toast(`Imported ${ns.length} sessions, ${np.length} programs, ${ne.length} exercises${nb.length ? ', ' + nb.length + ' weight entries' : ''}`);
     } catch (err) { modal(`<div class="title">Import failed</div><p class="muted">${esc(err.message)}</p><button class="btn" data-act="close">OK</button>`); }
   };
   inp.click();
