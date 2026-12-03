@@ -141,7 +141,7 @@ views.home = () => {
         <div class="muted">${w.items.length} exercises · ${ls ? 'last ' + fmtShort(ls.date) : 'not done yet'}</div></div><button class="btn small primary" tabindex="-1">Start</button></div></div>`;
     }).join('')}</div>`);
   }
-  out.push(`<button class="btn block" data-act="start-empty">Start empty workout</button>`);
+  out.push(`<button class="btn block" data-act="start-empty">Start empty workout</button><a class="btn block" href="#/programs" style="display:block;text-align:center;text-decoration:none">Manage programs</a>`);
   if (S.sessions.length) {
     out.push(`<h2 class="sub">Recent</h2><div class="list">${S.sessions.slice(0, 4).map(sessionRow).join('')}</div>`);
   }
@@ -335,14 +335,62 @@ views.progress = () => {
    <h2 class="sub">Latest records</h2><div class="list">${recentShow.length ? recentShow.map(({ s, p }) => `<a class="card tap" href="#/session/${s.id}" style="text-decoration:none;color:inherit"><div class="row"><div class="grow"><div class="title">${esc(exName(p.id))}</div><div class="muted">${fmtDate(s.date)}</div></div><div style="text-align:right"><span class="tag">${p.type} ${fmt(Math.round(p.value * 10) / 10)} kg</span><div class="muted">was ${fmt(Math.round(p.prev * 10) / 10)}</div></div></div></a>`).join('') : '<div class="card muted">No records found.</div>'}</div>`;
 };
 
+
+// ---------- programs: list and editor
+const saveProgram = prog => DB.put('programs', prog);
+let progTimer;
+const saveProgramSoon = prog => { clearTimeout(progTimer); progTimer = setTimeout(() => saveProgram(prog), 300); };
+const curProg = () => S.programs.find(p => p.id === S.editing);
+const countEx = p => p.workouts.reduce((n, w) => n + w.items.length, 0);
+
+views.programs = () => {
+  let h = `<div class="muted">Programs are your training plans. Tap one to edit it. Existing workout history is never changed by edits.</div>`;
+  h += `<button class="btn primary block" data-act="new-prog">+ New program</button>`;
+  h += `<div class="list">${S.programs.map(p => {
+    const last = S.sessions.find(x => x.programId === p.id);
+    return `<div class="card"><a href="#/program/${p.id}" style="text-decoration:none;color:inherit;display:block"><div class="title">${esc(p.name)}</div>
+      <div class="muted">${p.workouts.length} workouts · ${countEx(p)} exercises · ${last ? 'last used ' + fmtShort(last.date) : 'not used yet'}</div></a>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn small" data-act="use-prog" data-id="${p.id}">Use for training</button><button class="btn small" data-act="dup-prog" data-id="${p.id}">Duplicate</button><a class="btn small" href="#/program/${p.id}" style="text-decoration:none">Edit</a></div></div>`;
+  }).join('')}</div>`;
+  return h;
+};
+
+views.program = id => {
+  const p = S.programs.find(x => x.id === id); if (!p) return `<div class="card">Program not found.</div>`;
+  S.editing = id;
+  let h = `<div class="card"><label class="muted" for="pname">Program name</label><input type="text" id="pname" value="${esc(p.name)}"></div>`;
+  p.workouts.forEach((w, wi) => {
+    h += `<div class="card"><div class="row"><div class="grow"><input type="text" data-wn="${wi}" value="${esc(w.name)}" aria-label="Workout name"></div>
+      <button class="btn small ghost" data-act="mv-w" data-w="${wi}" data-d="-1" ${wi === 0 ? 'disabled' : ''} aria-label="Move workout up">↑</button>
+      <button class="btn small ghost" data-act="mv-w" data-w="${wi}" data-d="1" ${wi === p.workouts.length - 1 ? 'disabled' : ''} aria-label="Move workout down">↓</button></div>`;
+    w.items.forEach((it, ii) => {
+      const kind = S.exercises.get(it.exerciseId)?.kind;
+      h += `<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><div class="row"><div class="grow title">${esc(exName(it.exerciseId))}${it.superset ? ' <span class="tag warn">Superset</span>' : ''}</div>
+        <button class="btn small ghost" data-act="mv-pex" data-w="${wi}" data-i="${ii}" data-d="-1" ${ii === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+        <button class="btn small ghost" data-act="mv-pex" data-w="${wi}" data-i="${ii}" data-d="1" ${ii === w.items.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+        <button class="btn small ghost" data-act="rm-pex" data-w="${wi}" data-i="${ii}" aria-label="Remove exercise">✕</button></div>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px">
+        ${[['sets', 'Sets', 'numeric'], ['reps', kind === 'time' ? 'Seconds' : 'Reps', 'text'], ['rir', 'RIR', 'text'], ['rest', 'Rest s', 'numeric']].map(([f, l, m]) =>
+          `<label class="muted" style="font-size:.72rem">${l}<input type="text" inputmode="${m}" data-pw="${wi}" data-pi="${ii}" data-pf="${f}" value="${esc(it[f] ?? '')}" style="text-align:center;padding:8px 4px"></label>`).join('')}</div>
+        <input type="text" data-pw="${wi}" data-pi="${ii}" data-pf="note" placeholder="Note (optional)" value="${esc(it.note || '')}" style="margin-top:6px"></div>`;
+    });
+    h += `<div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn small" data-act="add-pex" data-w="${wi}">+ Exercise</button><button class="btn small danger ghost" data-act="del-w" data-w="${wi}">Delete workout</button></div></div>`;
+  });
+  h += `<button class="btn block" data-act="add-w">+ Add workout</button>
+    <div class="row" style="flex-wrap:wrap"><button class="btn primary grow" data-act="use-prog" data-id="${p.id}">Use for training</button><button class="btn grow" data-act="dup-prog" data-id="${p.id}">Duplicate</button></div>
+    <button class="btn danger block" data-act="del-prog" data-id="${p.id}">Delete program</button>`;
+  return h;
+};
+
 // ---------- routing and render
+const routeKeep = () => { const y = window.scrollY; route(); window.scrollTo(0, y); };
 function route() {
   const [, name = '', arg] = (location.hash || '#/').slice(1).split('/');
-  const tab = ['', 'workout'].includes(name) ? 'home' : name === 'session' ? 'history' : name === 'exercise' ? 'exercises' : name;
+  const tab = ['', 'workout', 'programs', 'program'].includes(name) ? 'home' : name === 'session' ? 'history' : name === 'exercise' ? 'exercises' : name;
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === tab));
-  const titles = { '': 'Train', workout: 'Workout', history: 'History', session: 'Session', exercises: 'Exercises', exercise: 'Exercise', progress: 'Progress', settings: 'Settings' };
+  const titles = { '': 'Train', workout: 'Workout', history: 'History', session: 'Session', exercises: 'Exercises', exercise: 'Exercise', progress: 'Progress', programs: 'Programs', program: 'Edit program', settings: 'Settings' };
   $('#title').textContent = titles[name] || 'TrainLog';
-  $('#topaction').innerHTML = (name === 'session' || name === 'exercise') ? `<button class="btn" data-act="back">Back</button>` : '';
+  $('#topaction').innerHTML = (name === 'session' || name === 'exercise' || name === 'program') ? `<button class="btn" data-act="back">Back</button>` : name === 'programs' ? `<button class="btn" data-act="new-prog">+ New</button>` : '';
   const key = name || 'home';
   view.innerHTML = (views[key] || views.home)(arg);
   window.scrollTo(0, 0);
@@ -360,6 +408,13 @@ view.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'hq') { S.ui = { ...S.ui, hq: t.value }; rerenderKeepFocus('hq'); return; }
   if (t.id === 'eq') { S.ui = { ...S.ui, eq: t.value }; rerenderKeepFocus('eq'); return; }
+  if (t.id === 'pname' || t.dataset.wn !== undefined || t.dataset.pf) {
+    const pr = curProg(); if (!pr) return;
+    if (t.id === 'pname') pr.name = t.value;
+    else if (t.dataset.wn !== undefined) pr.workouts[+t.dataset.wn].name = t.value;
+    else { const it = pr.workouts[+t.dataset.pw].items[+t.dataset.pi]; const f = t.dataset.pf; it[f] = f === 'sets' ? (parseInt(t.value, 10) || null) : t.value; }
+    saveProgramSoon(pr); return;
+  }
   if (!S.active) return;
   if (t.id === 'wname') S.active.workoutName = t.value;
   else if (t.id === 'wnote') S.active.note = t.value;
@@ -389,17 +444,36 @@ document.addEventListener('click', async e => {
   else if (act === 'rm-set') { S.active.items[i].sets.pop(); saveActive(); route(); }
   else if (act === 'rm-ex') { S.active.items.splice(i, 1); saveActive(); route(); }
   else if (act === 'diff') { S.active.difficulty = S.active.difficulty === +b.dataset.n ? null : +b.dataset.n; saveActive(); route(); }
-  else if (act === 'add-ex') pickExercise();
+  else if (act === 'add-ex') pickExercise(id => { S.active.items.push(newItem(id)); saveActive(); closeModal(); route(); });
   else if (act === 'finish') confirmFinish();
   else if (act === 'finish-go') finishWorkout();
   else if (act === 'discard') modal(`<div class="title">Discard this workout?</div><p class="muted">Everything you entered in it will be lost.</p><button class="btn danger" data-act="discard-go">Discard</button><button class="btn" data-act="close">Keep it</button>`);
   else if (act === 'discard-go') { S.active = null; await saveActive(); closeModal(); location.hash = '#/'; }
   else if (act === 'close') closeModal();
-  else if (act === 'pick') { S.active.items.push(newItem(b.dataset.id)); saveActive(); closeModal(); route(); }
+  else if (act === 'pick') S.pickCb(b.dataset.id);
   else if (act === 'create-ex') createExercise();
   else if (act === 'del-session') modal(`<div class="title">Delete this session?</div><p class="muted">This cannot be undone. Export a backup first if unsure.</p><button class="btn danger" data-act="del-go" data-id="${b.dataset.id}">Delete</button><button class="btn" data-act="close">Cancel</button>`);
   else if (act === 'del-go') { await DB.del('sessions', b.dataset.id); S.sessions = S.sessions.filter(s => s.id !== b.dataset.id); buildIndex(); closeModal(); toast('Deleted'); location.hash = '#/history'; }
   else if (act === 'metric' || act === 'range') { const y = window.scrollY; S.ui = { ...S.ui, [act]: b.dataset.v }; route(); window.scrollTo(0, y); }
+  else if (act === 'new-prog') {
+    const pr = { id: uid(), name: 'New program', createdAt: new Date().toISOString(), workouts: [{ id: uid(), name: 'Workout 1', items: [] }] };
+    await saveProgram(pr); S.programs.unshift(pr); S.ui = { ...S.ui, programId: pr.id }; location.hash = '#/program/' + pr.id;
+  }
+  else if (act === 'dup-prog') {
+    const src = S.programs.find(x => x.id === b.dataset.id); const pr = JSON.parse(JSON.stringify(src));
+    pr.id = uid(); pr.name = src.name.trim() + ' (copy)'; pr.createdAt = new Date().toISOString(); pr.workouts.forEach(w => w.id = uid());
+    await saveProgram(pr); S.programs.unshift(pr); toast('Copy created'); location.hash = '#/program/' + pr.id;
+  }
+  else if (act === 'use-prog') { S.ui = { ...S.ui, programId: b.dataset.id }; location.hash = '#/'; toast('Program selected'); }
+  else if (act === 'del-prog') modal(`<div class="title">Delete this program?</div><p class="muted">Your workout history stays. Only the plan is removed.</p><button class="btn danger" data-act="del-prog-go" data-id="${b.dataset.id}">Delete program</button><button class="btn" data-act="close">Cancel</button>`);
+  else if (act === 'del-prog-go') { await DB.del('programs', b.dataset.id); S.programs = S.programs.filter(x => x.id !== b.dataset.id); if (S.ui?.programId === b.dataset.id) S.ui = { ...S.ui, programId: null }; closeModal(); toast('Program deleted'); location.hash = '#/programs'; }
+  else if (act === 'add-w') { const pr = curProg(); pr.workouts.push({ id: uid(), name: 'Workout ' + (pr.workouts.length + 1), items: [] }); await saveProgram(pr); routeKeep(); }
+  else if (act === 'mv-w') { const pr = curProg(), wi = +b.dataset.w, d = +b.dataset.d; [pr.workouts[wi], pr.workouts[wi + d]] = [pr.workouts[wi + d], pr.workouts[wi]]; await saveProgram(pr); routeKeep(); }
+  else if (act === 'del-w') modal(`<div class="title">Delete this workout?</div><p class="muted">It is removed from the program. History stays.</p><button class="btn danger" data-act="del-w-go" data-w="${b.dataset.w}">Delete workout</button><button class="btn" data-act="close">Cancel</button>`);
+  else if (act === 'del-w-go') { const pr = curProg(); pr.workouts.splice(+b.dataset.w, 1); await saveProgram(pr); closeModal(); routeKeep(); }
+  else if (act === 'add-pex') { const wi = +b.dataset.w; pickExercise(async id => { const pr = curProg(); pr.workouts[wi].items.push({ exerciseId: id, section: '', superset: null, sets: 3, reps: S.exercises.get(id)?.kind === 'time' ? '30' : '8-12', rest: '90', rir: '1-2', note: '' }); await saveProgram(pr); closeModal(); routeKeep(); }); }
+  else if (act === 'rm-pex') { const pr = curProg(); pr.workouts[+b.dataset.w].items.splice(i, 1); await saveProgram(pr); routeKeep(); }
+  else if (act === 'mv-pex') { const pr = curProg(), it = pr.workouts[+b.dataset.w].items, d = +b.dataset.d; [it[i], it[i + d]] = [it[i + d], it[i]]; await saveProgram(pr); routeKeep(); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
   else if (act === 'persist') { const ok = navigator.storage?.persist ? await navigator.storage.persist() : false; $('#persist').textContent = ok ? 'Done. The browser will keep your data.' : 'The browser did not grant this. Installing the app to your home screen usually helps.'; }
@@ -410,7 +484,8 @@ function confirmFinish() {
   if (!done) return toast('Tick off at least one set first');
   modal(`<div class="title">Finish workout?</div><p class="muted">${done} of ${tot} sets are ticked. Sets that are not ticked will not be saved.</p><button class="btn primary" data-act="finish-go">Save workout</button><button class="btn" data-act="close">Keep training</button>`);
 }
-function pickExercise() {
+function pickExercise(onPick) {
+  S.pickCb = onPick;
   const render = q => {
     const list = [...S.exercises.values()].filter(e => !q || e.name.toLowerCase().includes(q.toLowerCase()))
       .sort((a, b) => (S.byEx.get(b.id)?.totalSets || 0) - (S.byEx.get(a.id)?.totalSets || 0)).slice(0, 40);
@@ -424,7 +499,7 @@ async function createExercise() {
   const name = ($('#pkq').value || '').trim(); if (!name) return;
   const ex = { id: 'c_' + uid(), name, kind: 'reps', muscle: '', secondary: [], equipment: '', notes: '' };
   await DB.put('exercises', ex); S.exercises.set(ex.id, ex);
-  S.active.items.push(newItem(ex.id)); saveActive(); closeModal(); route();
+  S.pickCb(ex.id);
 }
 
 // ---------- backup
