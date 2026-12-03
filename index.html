@@ -4,7 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#087f5b">
-<script>try{var t=JSON.parse(localStorage.getItem("trainlog-theme")||"{}"),r=document.documentElement;if(t.theme&&t.theme!=="auto")r.setAttribute("data-theme",t.theme);r.setAttribute("data-accent",t.accent||"mint")}catch(e){}</script>
+<script>try{var t=JSON.parse(localStorage.getItem("trainlog-theme")||"{}"),r=document.documentElement;if(t.theme&&t.theme!=="auto")r.setAttribute("data-theme",t.theme);r.setAttribute("data-accent",t.accent||"mint")}catch(e){}
+window.tlColors=function(t){var r=document.documentElement,s=r.style;function L(h){var n=parseInt(h.slice(1),16),c=[n>>16&255,n>>8&255,n&255].map(function(v){v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});return .2126*c[0]+.7152*c[1]+.0722*c[2]}
+function mix(h,k){var n=parseInt(h.slice(1),16),a=[n>>16&255,n>>8&255,n&255].map(function(v){return Math.round(v+(255-v)*k)});return"#"+a.map(function(v){return("0"+v.toString(16)).slice(-2)}).join("")}
+function ok(h){return typeof h==="string"&&/^#[0-9a-f]{6}$/i.test(h)}
+["--bg","--on-bg","--on-bg-muted","--hero1","--hero2","--topfg","--topbtn","--tabbg","--tabfg","--tabon"].forEach(function(k){s.removeProperty(k)});
+if(ok(t.bg)){var l=L(t.bg)>.4;s.setProperty("--bg",t.bg);s.setProperty("--on-bg",l?"#13202a":"#f1f5f9");s.setProperty("--on-bg-muted",l?"#4a5b68":"#b4c2cf")}
+if(ok(t.bar)){var l2=L(t.bar)>.5;s.setProperty("--hero1",t.bar);s.setProperty("--hero2",mix(t.bar,.22));s.setProperty("--topfg",l2?"#13202a":"#ffffff");s.setProperty("--topbtn",l2?"rgba(0,0,0,.12)":"rgba(255,255,255,.22)")}
+if(ok(t.tab)){var l3=L(t.tab)>.4;s.setProperty("--tabbg",t.tab);s.setProperty("--tabfg",l3?"#44525e":"#c3cfda");s.setProperty("--tabon",l3?"#13202a":"#ffffff")}};
+try{window.tlColors(t)}catch(e){}</script>
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -17,6 +25,7 @@
 </head>
 <body>
 <header class="topbar"><div class="topbar-in"><h1 id="title">TrainLog</h1><div id="topaction"></div></div></header>
+<div id="bgimg" aria-hidden="true"></div>
 <main id="view" aria-live="polite"></main>
 <nav class="tabs" id="tabs">
   <a href="#/" data-tab="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span>Train</span></a>

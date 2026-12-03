@@ -36,7 +36,8 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeM
 async function load() {
   const [ex, pr, se, bw] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions'), DB.all('bodyweight')]);
   S.bw = bw.sort((a, b) => a.date.localeCompare(b.date));
-  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', ...((await DB.getMeta('settings')) || {}) };
+  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', cBg: null, cBar: null, cTab: null, bgDim: 35, ...((await DB.getMeta('settings')) || {}) };
+  S.bgimg = (await DB.getMeta('bgimage')) || null;
   S.exercises = new Map(ex.map(e => [e.id, e]));
   S.programs = pr.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   S.sessions = se.sort((a, b) => b.date.localeCompare(a.date));
@@ -698,16 +699,53 @@ function applyTheme() {
   const t = S.settings.theme || 'auto', a = S.settings.accent || 'mint', r = document.documentElement;
   if (t === 'auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme', t);
   r.setAttribute('data-accent', a);
-  try { localStorage.setItem('trainlog-theme', JSON.stringify({ theme: t, accent: a })); } catch { }
+  const cs = { theme: t, accent: a, bg: S.settings.cBg, bar: S.settings.cBar, tab: S.settings.cTab };
+  try { localStorage.setItem('trainlog-theme', JSON.stringify(cs)); } catch { }
+  try { window.tlColors?.(cs); } catch { }
+  applyBgImage();
   const hero = getComputedStyle(r).getPropertyValue('--hero1').trim(), m = document.querySelector('meta[name=theme-color]');
   if (m && hero) m.setAttribute('content', hero);
 }
+function applyBgImage() {
+  const el = document.getElementById('bgimg'); if (!el) return;
+  if (!S.bgimg) { el.style.backgroundImage = ''; return; }
+  const bg = (getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#ffffff'), n = parseInt(bg.slice(1), 16) || 0xffffff;
+  const al = Math.max(0, Math.min(90, S.settings.bgDim ?? 35)) / 100, col = `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${al})`;
+  el.style.backgroundImage = `linear-gradient(${col},${col}),url("${S.bgimg}")`;
+}
+let setSaveT; const saveSettingsSoon = () => { clearTimeout(setSaveT); setSaveT = setTimeout(() => DB.setMeta('settings', S.settings), 250); };
+function shrinkImage(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { const k = Math.min(1, 1400 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.8)); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); }; img.src = url;
+  });
+}
+document.addEventListener('input', e => {
+  const t = e.target, map = { 'cc-bg': 'cBg', 'cc-bar': 'cBar', 'cc-tab': 'cTab' };
+  if (map[t.id]) { S.settings = { ...S.settings, [map[t.id]]: t.value }; applyTheme(); saveSettingsSoon(); }
+  else if (t.id === 'cc-dim') { S.settings = { ...S.settings, bgDim: +t.value }; applyBgImage(); const o = $('#cc-dim-v'); if (o) o.textContent = t.value + '%'; saveSettingsSoon(); }
+});
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'cc-img') return; const f = e.target.files?.[0]; if (!f) return;
+  try { S.bgimg = await shrinkImage(f); await DB.setMeta('bgimage', S.bgimg); applyTheme(); routeKeep(); toast('Background image set'); }
+  catch { toast('Could not read that image'); }
+});
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
 function appearanceCard() {
-  const t = S.settings.theme || 'auto', a = S.settings.accent || 'mint';
+  const t = S.settings.theme || 'auto', a = S.settings.accent || 'mint', cs = getComputedStyle(document.documentElement);
+  const hex = (k, v) => { const x = v || cs.getPropertyValue(k).trim(); return /^#[0-9a-f]{6}$/i.test(x) ? x : '#808080'; };
+  const row = (id, label, key, tok) => `<div class="cc-row"><span>${label}</span><input type="color" id="${id}" value="${hex(tok, S.settings[key])}" aria-label="${label}"><button class="btn small ghost" data-act="cc-reset" data-k="${key}" ${S.settings[key] ? '' : 'disabled'}>Reset</button></div>`;
   return `<div class="card"><div class="title">Appearance</div><p class="muted" style="margin-bottom:8px">Mode</p>${btnGroup('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], t)}
     <p class="muted" style="margin:12px 0 0">Auto follows your phone or computer. Colour</p>
-    <div class="swatches">${ACCENTS.map(([k, l, col]) => `<button class="swatch ${a === k ? 'on' : ''}" data-act="accent" data-v="${k}" style="--c:${col}" aria-label="${l}" title="${l}"></button>`).join('')}</div></div>`;
+    <div class="swatches">${ACCENTS.map(([k, l, col]) => `<button class="swatch ${a === k ? 'on' : ''}" data-act="accent" data-v="${k}" style="--c:${col}" aria-label="${l}" title="${l}"></button>`).join('')}</div>
+    <p class="muted" style="margin:16px 0 0">Make it yours. These override the colour above.</p>
+    ${row('cc-bg', 'Background', 'cBg', '--bg')}${row('cc-bar', 'Top bar', 'cBar', '--hero1')}${row('cc-tab', 'Bottom bar', 'cTab', '--surface')}
+    <div class="cc-row"><span>Background image</span><label class="btn small">${S.bgimg ? 'Change' : 'Choose'}<input type="file" id="cc-img" accept="image/*" hidden></label><button class="btn small ghost" data-act="cc-img-rm" ${S.bgimg ? '' : 'disabled'}>Remove</button></div>
+    ${S.bgimg ? `<div class="cc-row"><span>Fade over image</span><input type="range" id="cc-dim" min="0" max="90" step="5" value="${S.settings.bgDim ?? 35}"><b id="cc-dim-v">${S.settings.bgDim ?? 35}%</b></div>` : ''}
+    <p class="muted" style="margin:10px 0 0;font-size:.82rem">Colours and image are saved on this device only. The image is not part of the backup or sync.</p>
+    <button class="btn small ghost" style="margin-top:8px" data-act="cc-reset" data-k="all">Reset all colours</button></div>`;
 }
 
 // ---------- routing and render
@@ -882,6 +920,8 @@ document.addEventListener('click', async e => {
   else if (act === 'sync-off') modal(`<div class="title">Disconnect this device?</div><p class="muted">Your data stays on this device. It just stops syncing, and the token is removed from here.</p><button class="btn danger" data-act="sync-off-go">Disconnect</button><button class="btn" data-act="close">Cancel</button>`);
   else if (act === 'sync-off-go') { await Sync.disconnect(); closeModal(); toast('Disconnected'); route(); }
   else if (act === 'theme' || act === 'accent') { S.settings = { ...S.settings, [act === 'theme' ? 'theme' : 'accent']: b.dataset.v }; DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
+  else if (act === 'cc-reset') { const k = b.dataset.k; S.settings = { ...S.settings, ...(k === 'all' ? { cBg: null, cBar: null, cTab: null, bgDim: 35 } : { [k]: null }) }; if (k === 'all') { S.bgimg = null; await DB.delMeta('bgimage'); } await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
+  else if (act === 'cc-img-rm') { S.bgimg = null; await DB.delMeta('bgimage'); applyTheme(); routeKeep(); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
   else if (act === 'persist') { const ok = navigator.storage?.persist ? await navigator.storage.persist() : false; $('#persist').textContent = ok ? 'Done. The browser will keep your data.' : 'The browser did not grant this. Installing the app to your home screen usually helps.'; }

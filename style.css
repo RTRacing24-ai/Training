@@ -24,17 +24,17 @@ body {
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
 }
-.topbar { position: sticky; top: 0; z-index: 5; background: linear-gradient(135deg, var(--hero1), var(--hero2)); color: #fff; padding-top: env(safe-area-inset-top, 0px); }
+.topbar { position: sticky; top: 0; z-index: 5; background: linear-gradient(135deg, var(--hero1), var(--hero2)); color: var(--topfg, #fff); padding-top: env(safe-area-inset-top, 0px); }
 .topbar-in { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; }
 .topbar h1 { font-size: 1.15rem; margin: 0; flex: 1; font-weight: 700; letter-spacing: .01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 main { max-width: 720px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
-.tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 6; background: var(--surface); display: flex; justify-content: center;
+.tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 6; background: var(--tabbg, var(--surface)); display: flex; justify-content: center;
   padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--line); }
-.tabs a { flex: 1; max-width: 160px; display: grid; justify-items: center; gap: 2px; padding: 8px 4px 6px; color: var(--muted); text-decoration: none; font-size: .72rem; }
+.tabs a { flex: 1; max-width: 160px; display: grid; justify-items: center; gap: 2px; padding: 8px 4px 6px; color: var(--tabfg, var(--muted)); text-decoration: none; font-size: .72rem; }
 .tabs a svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.tabs a.on { color: var(--accent); font-weight: 650; }
+.tabs a.on { color: var(--tabon, var(--accent)); font-weight: 650; }
 h2 { font-size: 1.05rem; margin: 6px 0 0; letter-spacing: -.01em; }
-h2.sub { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 10px 0 -4px; }
+h2.sub { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--on-bg-muted, var(--muted)); margin: 10px 0 -4px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; min-width: 0; box-shadow: var(--shadow); }
 .card.tap { cursor: pointer; }
 .card.tap:active { background: var(--surface2); }
@@ -51,7 +51,7 @@ h2.sub { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; col
 .btn.small { min-height: 36px; padding: 6px 10px; font-size: .88rem; }
 .btn.ghost { background: transparent; }
 .btn.block { width: 100%; }
-.topbar .btn { background: rgba(255,255,255,.22); color: #fff; border: 0; min-height: 38px; padding: 6px 14px; }
+.topbar .btn { background: var(--topbtn, rgba(255,255,255,.22)); color: var(--topfg, #fff); border: 0; min-height: 38px; padding: 6px 14px; }
 select, input[type=text], input[type=search], textarea, input[type=number], input[type=date], input[type=datetime-local] {
   font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; min-height: 44px;
 }
@@ -191,3 +191,10 @@ select { font: inherit; color: var(--fg); background: var(--field); border: 1px 
 .confetti { position: fixed; z-index: 29; left: 50%; top: 150px; width: 0; height: 0; pointer-events: none; }
 .confetti i { position: absolute; width: 9px; height: 14px; border-radius: 2px; animation: cf 1.5s cubic-bezier(.1,.7,.3,1) forwards; }
 @keyframes cf { 0% { transform: translate(0,0) rotate(0); opacity: 1; } 70% { opacity: 1; } 100% { transform: translate(var(--x), calc(var(--y) + 260px)) rotate(var(--r)); opacity: 0; } }
+
+#bgimg { position: fixed; inset: 0; z-index: -1; background-size: cover; background-position: center; background-repeat: no-repeat; }
+main > .muted, main > p.muted { color: var(--on-bg-muted, var(--muted)); }
+.cc-row { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.cc-row > span { flex: 1; min-width: 110px; font-size: .95rem; }
+.cc-row input[type=color] { width: 46px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: none; cursor: pointer; }
+.cc-row input[type=range] { flex: 1; min-width: 140px; }
