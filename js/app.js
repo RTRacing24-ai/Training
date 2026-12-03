@@ -89,6 +89,46 @@ async function delRec(store, id) {
 const saveActive = () => S.active ? DB.setMeta('active', S.active) : DB.delMeta('active');
 
 // ---------- active workout
+
+// ---------- sections and supersets
+// Item fields: section ('Warm Up' | '' working | 'Support'), ssNext (true = superset with the next exercise).
+// HubFit imports mark supersets by a section called "Superset"; that is still understood until the program is opened in the editor.
+const secKind = x => /warm/i.test(x.section || '') ? 'warm' : /support/i.test(x.section || '') ? 'support' : 'work';
+const isLegacySS = x => !!x.superset || /superset/i.test(x.section || '');
+const secOrder = x => ({ warm: 0, work: 1, support: 2 })[secKind(x)];
+function fixLinks(items) { items.forEach((x, i) => { if (x.ssNext && !(items[i + 1] && items[i + 1].section === x.section)) x.ssNext = false; }); }
+function normProgram(p) {
+  let changed = false;
+  for (const w of p.workouts) {
+    const it = w.items;
+    for (let i = 0; i < it.length;) {
+      if (!isLegacySS(it[i]) || it[i].ssNext) { i++; continue; }
+      let e = i; while (e + 1 < it.length && isLegacySS(it[e + 1]) && it[e + 1].section === it[i].section) e++;
+      for (let k = i; k <= e; k++) { if (k < e) it[k].ssNext = true; it[k].superset = null; if (/superset/i.test(it[k].section || '')) it[k].section = ''; }
+      changed = true; i = e + 1;
+    }
+    for (const x of it) if (!/warm|support/i.test(x.section || '') && x.section) { x.section = ''; changed = true; }
+    fixLinks(it);
+  }
+  return changed;
+}
+// group exercises for display: returns an array of null or {kind,n,pos,first,last,size,col}
+function groupItems(items) {
+  const grp = items.map(() => null); let gn = 0;
+  const inChain = i => !!items[i].ssNext || (i > 0 && !!items[i - 1].ssNext);
+  for (let i = 0; i < items.length;) {
+    let kind = null, e = i;
+    if (items[i].ssNext) { kind = 'ss'; while (items[e].ssNext && e + 1 < items.length) e++; }
+    else if (!inChain(i) && isLegacySS(items[i])) { kind = 'ss'; while (e + 1 < items.length && isLegacySS(items[e + 1]) && items[e + 1].section === items[i].section) e++; if (e === i) kind = null; }
+    else if (!inChain(i) && secKind(items[i]) !== 'work') { kind = secKind(items[i]); while (e + 1 < items.length && !inChain(e + 1) && secKind(items[e + 1]) === kind && !isLegacySS(items[e + 1])) e++; }
+    if (!kind) { i++; continue; }
+    if (kind === 'ss') gn++;
+    for (let m = i; m <= e; m++) grp[m] = { kind, n: gn, pos: m - i, first: m === i, last: m === e, size: e - i + 1, col: kind === 'ss' ? String((gn - 1) % 4) : kind };
+    i = e + 1;
+  }
+  return grp;
+}
+
 function newItem(exerciseId, plan = {}) {
   const ex = S.exercises.get(exerciseId); const kind = ex?.kind || 'reps';
   const last = S.byEx.get(exerciseId)?.sessions[0]?.sets || [];
@@ -97,7 +137,7 @@ function newItem(exerciseId, plan = {}) {
     const l = last[i] || last[last.length - 1] || {};
     return { weight: l.weight ?? null, reps: kind === 'time' ? null : (l.reps ?? null), time: kind === 'time' ? (l.time ?? null) : null, rir: l.rir ?? null, done: false };
   });
-  return { exerciseId, section: plan.section || '', superset: plan.superset || null, plan: { sets: plan.sets || null, reps: plan.reps || '', rest: plan.rest || '', rir: plan.rir || '', note: plan.note || '' }, sets };
+  return { exerciseId, section: plan.section || '', superset: plan.superset || null, ssNext: !!plan.ssNext, plan: { sets: plan.sets || null, reps: plan.reps || '', rest: plan.rest || '', rir: plan.rir || '', note: plan.note || '' }, sets };
 }
 function startWorkout(programId, workoutId) {
   const p = S.programs.find(x => x.id === programId); const w = p?.workouts.find(x => x.id === workoutId);
@@ -265,16 +305,7 @@ views.workout = () => {
   let h = `<div class="card wk-head"><input type="text" class="wk-name" id="wname" value="${esc(a.workoutName)}" aria-label="Workout name">
     <div class="chips"><span class="chip"><small>Program</small> ${esc(a.programName || 'None')}</span><span class="chip"><small>Time</small> <span id="elapsed"></span></span></div>
     <div class="prog"><div class="prog-top"><span><b id="pdone">${doneSets}</b> of ${totalSets} sets done</span><span id="ppct">${totalSets ? Math.round(doneSets / totalSets * 100) : 0}%</span></div><div class="prog-bar"><i id="pbar" style="width:${totalSets ? doneSets / totalSets * 100 : 0}%"></i></div></div></div>`;
-  // superset groups: HubFit marks them mostly by section name "Superset" (the flag itself is rarely set); consecutive flagged exercises in the same section; a group needs 2 or more
-  const isSS = x => !!x.superset || /superset/i.test(x.section || '');
-  const kindOf = x => isSS(x) ? 'ss' : /warm/i.test(x.section || '') ? 'warm' : /support/i.test(x.section || '') ? 'support' : null;
-  const grp = a.items.map(() => null); let gn = 0;
-  for (let i = 0; i < a.items.length;) {
-    const k = kindOf(a.items[i]); if (!k) { i++; continue; }
-    let e = i; while (e + 1 < a.items.length && kindOf(a.items[e + 1]) === k && a.items[e + 1].section === a.items[i].section) e++;
-    if (k !== 'ss' || e > i) { if (k === 'ss') gn++; for (let m = i; m <= e; m++) grp[m] = { kind: k, n: gn, pos: m - i, first: m === i, last: m === e, size: e - i + 1, col: k === 'ss' ? String((gn - 1) % 4) : k }; }
-    i = e + 1;
-  }
+  const grp = groupItems(a.items);
   a.items.forEach((it, i) => {
     const g = grp[i];
     const ex = S.exercises.get(it.exerciseId); const kind = ex?.kind || 'reps';
@@ -286,7 +317,7 @@ views.workout = () => {
     if (g?.first) h += g.kind === 'ss' ? `<div class="ss-banner" data-g="${g.col}"><b>Superset ${g.n}</b><span>${g.size} exercises, back to back, then rest</span></div>`
       : `<div class="ss-banner" data-g="${g.col}"><b>${g.kind === 'warm' ? 'Warm-up' : 'Support'}</b><span>${g.size} exercise${g.size > 1 ? 's' : ''}${g.kind === 'warm' ? ', before the main work' : ', after the main work'}</span></div>`;
     h += `<div class="card${g ? ` ss ${g.first ? 'ss-first' : ''} ${g.last ? 'ss-last' : ''}` : ''}"${g ? ` data-g="${g.col}"` : ''}><div class="ex-head"><div class="grow">
-      <div class="ex-title">${g?.kind === 'ss' ? `<span class="ss-badge">${g.n}${String.fromCharCode(65 + g.pos)}</span>` : ''}<a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a>${isSS(it) && !g ? ` <span class="tag warn">Superset</span>` : ''}</div></div>
+      <div class="ex-title">${g?.kind === 'ss' ? `<span class="ss-badge">${g.n}${String.fromCharCode(65 + g.pos)}</span>` : ''}<a href="#/exercise/${it.exerciseId}" style="color:inherit;text-decoration:none">${esc(exName(it.exerciseId))}</a></div></div>
       <button class="ex-x sw" data-act="swap-ex" data-i="${i}" aria-label="Swap exercise" title="Swap exercise">⇄</button><button class="ex-x" data-act="rm-ex" data-i="${i}" aria-label="Remove exercise">✕</button></div>
       <div class="ex-body">
       ${chips.length ? `<div class="chips">${chips.map(([l, v]) => `<span class="chip"><small>${l}</small> ${esc(v)}</span>`).join('')}</div>` : ''}
@@ -453,23 +484,29 @@ views.programs = () => {
 views.program = id => {
   const p = S.programs.find(x => x.id === id); if (!p) return `<div class="card">Program not found.</div>`;
   S.editing = id;
+  if (normProgram(p)) saveProgramSoon(p);
   let h = `<div class="card"><label class="muted" for="pname">Program name</label><input type="text" id="pname" value="${esc(p.name)}"></div>`;
   p.workouts.forEach((w, wi) => {
     h += `<div class="card"><div class="row"><div class="grow"><input type="text" data-wn="${wi}" value="${esc(w.name)}" aria-label="Workout name"></div>
       <button class="btn small ghost" data-act="mv-w" data-w="${wi}" data-d="-1" ${wi === 0 ? 'disabled' : ''} aria-label="Move workout up">↑</button>
       <button class="btn small ghost" data-act="mv-w" data-w="${wi}" data-d="1" ${wi === p.workouts.length - 1 ? 'disabled' : ''} aria-label="Move workout down">↓</button></div>`;
+    const eg = groupItems(w.items);
     w.items.forEach((it, ii) => {
-      const kind = S.exercises.get(it.exerciseId)?.kind;
-      h += `<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><div class="row"><div class="grow title">${esc(exName(it.exerciseId))}${it.superset ? ' <span class="tag warn">Superset</span>' : ''}</div>
-        <button class="btn small ghost" data-act="mv-pex" data-w="${wi}" data-i="${ii}" data-d="-1" ${ii === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
-        <button class="btn small ghost" data-act="mv-pex" data-w="${wi}" data-i="${ii}" data-d="1" ${ii === w.items.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+      const kind = S.exercises.get(it.exerciseId)?.kind, g = eg[ii], nx = w.items[ii + 1], pv = w.items[ii - 1];
+      const sameNext = nx && nx.section === it.section, samePrev = pv && pv.section === it.section;
+      if (!pv || pv.section !== it.section) { const lab = { warm: 'Warm-up', work: 'Working exercises', support: 'Support' }[secKind(it)]; h += `<div class="pe-sec" data-g="${secKind(it) === 'work' ? 'x' : secKind(it)}">${lab}</div>`; }
+      h += `<div class="pe-item${g?.kind === 'ss' ? ' pe-ss' : ''}"${g?.kind === 'ss' ? ` data-g="${g.col}"` : ''}><div class="row"><div class="grow title">${g?.kind === 'ss' ? `<span class="ss-badge">${g.n}${String.fromCharCode(65 + g.pos)}</span>` : ''}${esc(exName(it.exerciseId))}</div>
+        <button class="btn small ghost" data-act="mv-pex" data-w="${wi}" data-i="${ii}" data-d="-1" ${!samePrev ? 'disabled' : ''} aria-label="Move up">↑</button>
+        <button class="btn small ghost" data-act="mv-pex" data-w="${wi}" data-i="${ii}" data-d="1" ${!sameNext ? 'disabled' : ''} aria-label="Move down">↓</button>
         <button class="btn small ghost" data-act="rm-pex" data-w="${wi}" data-i="${ii}" aria-label="Remove exercise">✕</button></div>
         <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px">
         ${[['sets', 'Sets', 'numeric'], ['reps', kind === 'time' ? 'Seconds' : 'Reps', 'text'], ['rir', 'RIR', 'text'], ['rest', 'Rest s', 'numeric']].map(([f, l, m]) =>
           `<label class="muted" style="font-size:.72rem">${l}<input type="text" inputmode="${m}" data-pw="${wi}" data-pi="${ii}" data-pf="${f}" value="${esc(it[f] ?? '')}" style="text-align:center;padding:8px 4px"></label>`).join('')}</div>
-        <input type="text" data-pw="${wi}" data-pi="${ii}" data-pf="note" placeholder="Note (optional)" value="${esc(it.note || '')}" style="margin-top:6px"></div>`;
+        <input type="text" data-pw="${wi}" data-pi="${ii}" data-pf="note" placeholder="Note (optional)" value="${esc(it.note || '')}" style="margin-top:6px">
+        <div class="row" style="margin-top:8px;flex-wrap:wrap"><label class="muted" style="font-size:.78rem;display:flex;align-items:center;gap:6px">Type <select data-pw="${wi}" data-pi="${ii}" data-psec="1" style="width:auto;padding:6px 8px"><option value="Warm Up" ${secKind(it) === 'warm' ? 'selected' : ''}>Warm-up</option><option value="" ${secKind(it) === 'work' ? 'selected' : ''}>Working</option><option value="Support" ${secKind(it) === 'support' ? 'selected' : ''}>Support</option></select></label>
+        ${sameNext ? `<button class="btn small ${it.ssNext ? 'primary' : 'ghost'}" data-act="link-pex" data-w="${wi}" data-i="${ii}">${it.ssNext ? 'Superset with next ✓' : 'Superset with next'}</button>` : ''}</div></div>`;
     });
-    h += `<div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn small" data-act="add-pex" data-w="${wi}">+ Exercise</button><button class="btn small danger ghost" data-act="del-w" data-w="${wi}">Delete workout</button></div></div>`;
+    h += `<div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn small" data-act="add-pex" data-w="${wi}" data-sec="Warm Up">+ Warm-up</button><button class="btn small" data-act="add-pex" data-w="${wi}" data-sec="">+ Exercise</button><button class="btn small" data-act="add-pex" data-w="${wi}" data-sec="Support">+ Support</button><button class="btn small danger ghost" data-act="del-w" data-w="${wi}">Delete workout</button></div></div>`;
   });
   h += `<button class="btn block" data-act="add-w">+ Add workout</button>
     <div class="row" style="flex-wrap:wrap"><button class="btn primary grow" data-act="use-prog" data-id="${p.id}">Use for training</button><button class="btn grow" data-act="dup-prog" data-id="${p.id}">Duplicate</button></div>
@@ -709,6 +746,13 @@ function rerenderKeepFocus(id) {
 }
 view.addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.psec !== undefined) {
+    const pr = curProg(); if (!pr) return; const its = pr.workouts[+t.dataset.pw].items, idx = +t.dataset.pi, it = its[idx];
+    if (it.ssNext && its[idx + 1]) { /* leaving the group */ } if (its[idx - 1]?.ssNext) its[idx - 1].ssNext = false;
+    it.ssNext = false; it.section = t.value; its.splice(idx, 1);
+    const ord = secOrder(it); let at = its.length; while (at > 0 && secOrder(its[at - 1]) > ord) at--; its.splice(at, 0, it); fixLinks(its);
+    saveProgram(pr).then(routeKeep); return;
+  }
   if (t.id === 'progpick') { S.ui = { ...S.ui, programId: t.value }; route(); }
   else if (t.dataset.exmuscle) {
     const ex = S.exercises.get(t.dataset.exmuscle); if (!ex) return; ex.muscle = t.value; saveRec('exercises', ex); toast('Saved'); routeKeep();
@@ -735,12 +779,12 @@ document.addEventListener('click', async e => {
   else if (act === 'rm-set') { S.active.items[i].sets.pop(); saveActive(); route(); }
   else if (act === 'swap-ex') {
     if (S.active.items[i].sets.some(s => s.done)) { toast('Untick the finished sets first'); return; }
-    pickExercise(id => { const old = S.active.items[i]; S.active.items[i] = { ...newItem(id, { ...old.plan, section: old.section, superset: old.superset }), plan: old.plan }; saveActive(); closeModal(); route(); toast('Swapped for this workout only'); });
+    pickExercise(id => { const old = S.active.items[i]; S.active.items[i] = { ...newItem(id, { ...old.plan, section: old.section, superset: old.superset, ssNext: old.ssNext }), plan: old.plan }; saveActive(); closeModal(); route(); toast('Swapped for this workout only'); });
   }
   else if (act === 'plates') { const it = S.active.items[i]; const w = it.sets.map(s => s.weight).filter(x => x > 0).pop(); openPlates(w); }
   else if (act === 'cal-nav') { const c = S.cal; const d = new Date(c.y, c.m + (+b.dataset.n), 1); S.cal = { y: d.getFullYear(), m: d.getMonth(), sel: null }; routeKeep(); }
   else if (act === 'cal-day') { S.cal.sel = S.cal.sel === +b.dataset.d ? null : +b.dataset.d; routeKeep(); }
-  else if (act === 'rm-ex') { S.active.items.splice(i, 1); saveActive(); route(); }
+  else if (act === 'rm-ex') { const its = S.active.items; if (its[i - 1]?.ssNext && !its[i].ssNext) its[i - 1].ssNext = false; its.splice(i, 1); saveActive(); route(); }
   else if (act === 'diff') { S.active.difficulty = S.active.difficulty === +b.dataset.n ? null : +b.dataset.n; saveActive(); route(); }
   else if (act === 'add-ex') pickExercise(id => { S.active.items.push(newItem(id)); saveActive(); closeModal(); route(); });
   else if (act === 'finish') confirmFinish();
@@ -771,9 +815,10 @@ document.addEventListener('click', async e => {
   else if (act === 'mv-w') { const pr = curProg(), wi = +b.dataset.w, d = +b.dataset.d; [pr.workouts[wi], pr.workouts[wi + d]] = [pr.workouts[wi + d], pr.workouts[wi]]; await saveProgram(pr); routeKeep(); }
   else if (act === 'del-w') modal(`<div class="title">Delete this workout?</div><p class="muted">It is removed from the program. History stays.</p><button class="btn danger" data-act="del-w-go" data-w="${b.dataset.w}">Delete workout</button><button class="btn" data-act="close">Cancel</button>`);
   else if (act === 'del-w-go') { const pr = curProg(); pr.workouts.splice(+b.dataset.w, 1); await saveProgram(pr); closeModal(); routeKeep(); }
-  else if (act === 'add-pex') { const wi = +b.dataset.w; pickExercise(async id => { const pr = curProg(); pr.workouts[wi].items.push({ exerciseId: id, section: '', superset: null, sets: 3, reps: S.exercises.get(id)?.kind === 'time' ? '30' : '8-12', rest: '90', rir: '1-2', note: '' }); await saveProgram(pr); closeModal(); routeKeep(); }); }
-  else if (act === 'rm-pex') { const pr = curProg(); pr.workouts[+b.dataset.w].items.splice(i, 1); await saveProgram(pr); routeKeep(); }
-  else if (act === 'mv-pex') { const pr = curProg(), it = pr.workouts[+b.dataset.w].items, d = +b.dataset.d; [it[i], it[i + d]] = [it[i + d], it[i]]; await saveProgram(pr); routeKeep(); }
+  else if (act === 'add-pex') { const wi = +b.dataset.w, sec = b.dataset.sec || ''; pickExercise(async id => { const pr = curProg(); const its = pr.workouts[wi].items; const ord = secOrder({ section: sec }); let at = its.length; while (at > 0 && secOrder(its[at - 1]) > ord) at--; its.splice(at, 0, { exerciseId: id, section: sec, superset: null, ssNext: false, sets: 3, reps: S.exercises.get(id)?.kind === 'time' ? '30' : '8-12', rest: '90', rir: '1-2', note: '' }); fixLinks(its); await saveProgram(pr); closeModal(); routeKeep(); }); }
+  else if (act === 'rm-pex') { const pr = curProg(); const its = pr.workouts[+b.dataset.w].items; if (its[i - 1]?.ssNext && !its[i].ssNext) its[i - 1].ssNext = false; its.splice(i, 1); fixLinks(its); await saveProgram(pr); routeKeep(); }
+  else if (act === 'mv-pex') { const pr = curProg(), it = pr.workouts[+b.dataset.w].items, d = +b.dataset.d; [it[i], it[i + d]] = [it[i + d], it[i]]; fixLinks(it); await saveProgram(pr); routeKeep(); }
+  else if (act === 'link-pex') { const pr = curProg(), it = pr.workouts[+b.dataset.w].items[i]; it.ssNext = !it.ssNext; await saveProgram(pr); routeKeep(); }
   else if (act === 'bw-add') {
     const kg = parseNum($('#bwkg').value), date = $('#bwdate').value;
     if (kg == null || kg < 20 || kg > 400) return toast('Enter a weight between 20 and 400 kg');

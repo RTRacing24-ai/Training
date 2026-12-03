@@ -176,3 +176,9 @@ th { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-s
 .card.ss-last { border-radius: 0 0 var(--radius) var(--radius); margin-bottom: 12px; }
 .ss-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 22px; margin-right: 8px; padding: 0 6px; border-radius: 7px; background: var(--ss); color: #fff; font-size: .74rem; font-weight: 800; vertical-align: 2px; }
 [data-g="warm"] { --ss: #3b82f6; } [data-g="support"] { --ss: #64748b; }
+
+.pe-sec { margin: 14px 0 2px; font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.pe-sec[data-g="warm"] { color: #3b82f6; } .pe-sec[data-g="support"] { color: #64748b; }
+.pe-item { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; }
+.pe-item.pe-ss { border-left: 5px solid var(--ss); padding-left: 10px; }
+select { font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--line); border-radius: 10px; }
