@@ -212,3 +212,13 @@ main > .muted, main > p.muted { color: var(--on-bg-muted, var(--muted)); }
 .cc-stops .stop input[type=color] { width: 46px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: none; cursor: pointer; }
 .cc-stops .stop button { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: var(--danger); color: #fff; font-size: .75rem; line-height: 20px; padding: 0; cursor: pointer; }
 #bgimg { background-color: transparent; }
+
+.exnote { display: block; width: 100%; text-align: left; margin: 6px 0 2px; padding: 7px 10px; border-radius: 10px; border: 1px dashed var(--line); background: none; color: var(--muted); font: inherit; font-size: .85rem; cursor: pointer; }
+.exnote.has { border-style: solid; background: var(--accent-soft); color: var(--fg); }
+
+.wgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 10px; margin-top: 8px; }
+.ws { background: var(--surface2, var(--plate)); border-radius: 12px; padding: 10px 12px; display: grid; gap: 1px; }
+.ws b { font-size: 1.25rem; font-variant-numeric: tabular-nums; line-height: 1.15; } .ws span { font-size: .76rem; color: var(--muted); }
+.dl { font-size: .74rem; font-weight: 700; } .dl.up { color: var(--done); } .dl.down { color: var(--warn); }
+.wprs { margin: 6px 0 0; padding-left: 18px; font-size: .92rem; }
+.recap .ws { text-align: left; }

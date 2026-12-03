@@ -19,6 +19,16 @@ const fmtShort = iso => D(iso).toLocaleDateString('en-GB', { day: 'numeric', mon
 const localIso = (d = new Date()) => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
 const e1rm = (w, r) => (w > 0 && r > 0 && r <= 12) ? w * (1 + r / 30) : 0; // Epley estimate, app-calculated
 const exName = id => S.exercises.get(id)?.name || 'Unknown exercise';
+// warm-up sets: new sessions store st.warm; older (imported) ones are matched against the program: an exercise that sits in a Warm-up section of that workout.
+const warmCache = new Map();
+function warmIds(s) {
+  const key = (s.programId || '') + '|' + (s.workoutId || ''); if (warmCache.has(key)) return warmCache.get(key);
+  const ids = new Set(), w = S.programs.find(p => p.id === s.programId)?.workouts.find(x => x.id === s.workoutId);
+  if (w) { const warm = w.items.filter(i => /warm/i.test(i.section || '')).map(i => i.exerciseId); for (const id of warm) if (!w.items.some(i => i.exerciseId === id && !/warm/i.test(i.section || ''))) ids.add(id); }
+  warmCache.set(key, ids); return ids;
+}
+const isWarm = (s, st) => st.warm !== undefined ? !!st.warm : warmIds(s).has(st.exerciseId);
+const workSets = s => S.settings.countWarm ? s.sets : s.sets.filter(st => !isWarm(s, st));
 const volOf = sets => sets.reduce((a, s) => a + ((s.reps && s.weight) ? s.reps * s.weight : 0), 0);
 const setText = (s, kind) => kind === 'time'
   ? `${s.time ?? '–'} s${s.weight ? ' × ' + fmt(s.weight) + ' kg' : ''}`
@@ -36,7 +46,7 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeM
 async function load() {
   const [ex, pr, se, bw] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions'), DB.all('bodyweight')]);
   S.bw = bw.sort((a, b) => a.date.localeCompare(b.date));
-  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', scheme: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, ...((await DB.getMeta('settings')) || {}) };
+  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', countWarm: false, scheme: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, ...((await DB.getMeta('settings')) || {}) };
   if (S.settings.cBg && !S.settings.bgStops?.length) S.settings.bgStops = [S.settings.cBg]; delete S.settings.cBg;
   S.bgimg = (await DB.getMeta('bgimage')) || null;
   S.exercises = new Map(ex.map(e => [e.id, e]));
@@ -154,14 +164,14 @@ async function finishWorkout() {
     const kind = S.exercises.get(it.exerciseId)?.kind || 'reps';
     if (kind === 'time' ? st.time == null : st.reps == null) continue;
     counters[it.exerciseId] = (counters[it.exerciseId] || 0) + 1;
-    sets.push({ exerciseId: it.exerciseId, set: counters[it.exerciseId], reps: kind === 'time' ? null : st.reps, weight: st.weight, rir: st.rir, time: kind === 'time' ? st.time : null });
+    sets.push({ warm: secKind(it) === 'warm', exerciseId: it.exerciseId, set: counters[it.exerciseId], reps: kind === 'time' ? null : st.reps, weight: st.weight, rir: st.rir, time: kind === 'time' ? st.time : null });
   }
   const session = { id: a.id, date: localIso(new Date(a.startedAt)), programId: a.programId, workoutId: a.workoutId, programName: a.programName, workoutName: a.workoutName,
     durationMin: Math.round((Date.now() - a.startedAt) / 6000) / 10, difficulty: a.difficulty, note: a.note.trim(), sets, source: 'app' };
   await saveRec('sessions', session);
   S.active = null; await saveActive(); stopRest();
   S.sessions.push(session); S.sessions.sort((x, y) => y.date.localeCompare(x.date)); buildIndex();
-  closeModal(); toast('Workout saved'); location.hash = '#/session/' + session.id;
+  closeModal(); location.hash = '#/'; setTimeout(() => showRecap(session), 60);
 }
 
 // ---------- views
@@ -215,6 +225,7 @@ views.home = () => {
   if (!S.programs.length && !S.sessions.length) {
     out.push(`<div class="card"><div class="title">Welcome</div><p class="muted">Your data is empty. Go to Settings and import <b>trainlog-import.json</b> to load your history and programs, or start an empty workout.</p><a class="btn primary" href="#/settings" style="display:inline-block;text-decoration:none">Open Settings</a></div>`);
   }
+  if (S.sessions.length) out.push(weeklyCard(true));
   const last = S.sessions[0];
   let pid = S.ui?.programId || last?.programId; let prog = S.programs.find(p => p.id === pid) || S.programs[0];
   if (prog) {
@@ -236,7 +247,7 @@ views.home = () => {
   return out.join('');
 };
 const sessionRow = s => `<a class="card tap" href="#/session/${s.id}" style="text-decoration:none;color:inherit"><div class="row"><div class="grow"><div class="title">${esc(s.workoutName)}</div>
-  <div class="muted">${fmtDate(s.date)} · ${esc(s.programName)}</div></div><div class="muted mono" style="text-align:right">${s.sets.length} sets<br>${fmtVol(volOf(s.sets))} kg</div></div></a>`;
+  <div class="muted">${fmtDate(s.date)} · ${esc(s.programName)}</div></div><div class="muted mono" style="text-align:right">${workSets(s).length} sets<br>${fmtVol(volOf(workSets(s)))} kg</div></div></a>`;
 
 views.history = () => {
   const q = (S.ui?.hq || '').toLowerCase();
@@ -257,7 +268,7 @@ views.session = id => {
   for (const st of s.sets) { if (!groups.has(st.exerciseId)) groups.set(st.exerciseId, []); groups.get(st.exerciseId).push(st); }
   const prs = sessionPRs(s);
   let h = `<div class="card"><div class="title">${esc(s.workoutName)}</div><div class="muted">${fmtDate(s.date)}${s.programName ? ' · ' + esc(s.programName) : ''}</div>
-   <div class="stat-row" style="margin-top:8px"><span class="stat"><b>${s.sets.length}</b> sets</span><span class="stat"><b>${fmtVol(volOf(s.sets))}</b> kg volume</span>
+   <div class="stat-row" style="margin-top:8px"><span class="stat"><b>${workSets(s).length}</b> sets</span><span class="stat"><b>${fmtVol(volOf(workSets(s)))}</b> kg volume</span>${s.sets.length > workSets(s).length ? `<span class="stat muted">+${s.sets.length - workSets(s).length} warm-up</span>` : ''}
    ${s.durationMin ? `<span class="stat"><b>${Math.round(s.durationMin)}</b> min</span>` : ''}${s.difficulty ? `<span class="stat">difficulty <b>${s.difficulty}</b>/5</span>` : ''}</div>
    ${s.note ? `<p style="white-space:pre-wrap;margin:10px 0 0">${esc(s.note)}</p>` : ''}</div>`;
   if (prs.length) h += `<div class="card"><div class="title">Records in this session</div>${prs.map(p => `<div>${esc(exName(p.id))}: <span class="tag">${p.type} ${fmt(p.value)} kg</span> <span class="muted">was ${fmt(p.prev)}</span></div>`).join('')}</div>`;
@@ -324,6 +335,7 @@ views.workout = () => {
       <div class="ex-body">
       ${chips.length ? `<div class="chips">${chips.map(([l, v]) => `<span class="chip"><small>${l}</small> ${esc(v)}</span>`).join('')}</div>` : ''}
       ${it.plan.note ? `<div class="coach">“${esc(it.plan.note)}”</div>` : ''}
+      <button class="exnote ${ex?.myNote ? 'has' : ''}" data-act="ex-note" data-id="${it.exerciseId}">${ex?.myNote ? '📝 ' + esc(ex.myNote) : '+ My note (seat, grip, settings)'}</button>
       ${last ? `<div class="lastrow"><span class="lab">Last ${fmtShort(last.session.date)}</span><span class="v">${esc(lastSets)}</span></div>` : ''}
       ${sg ? `<div class="sugg"><span class="arrow">↗</span><span class="t">Try ${esc(sg.text)}</span><button class="btn small" data-act="use-sugg" data-i="${i}">Fill sets</button><span class="why">${esc(sg.why)}</span></div>` : ''}</div>
       <div class="sets"><div class="set head"><span></span><span>kg</span><span>${kind === 'time' ? 'sec' : 'reps'}</span><span>RIR</span><span></span></div>
@@ -352,6 +364,7 @@ views.settings = () => {
     <div class="row"><button class="btn grow" data-act="import" data-mode="merge">Add missing</button><button class="btn danger grow" data-act="import" data-mode="replace">Replace all</button></div></div>
    <div class="card"><div class="title">Rest timer</div><p class="muted">Starts when you tick a set. Uses the rest time from the program, or the default below.</p>
     <label class="field"><span>Default rest (seconds)</span><input type="text" inputmode="numeric" id="set-rest" value="${S.settings.rest}"></label>
+    <label class="field" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="set-warm" ${S.settings.countWarm ? 'checked' : ''} style="width:auto"><span>Count warm-up sets in volume and set totals</span></label>
     <label class="field"><span>Bar weight (kg), used by the plate calculator</span><input type="text" inputmode="decimal" id="set-bar" value="${S.settings.bar ?? 20}"></label>
     <label class="field"><span>Plates you have (kg, per side, comma separated)</span><input type="text" id="set-plates" value="${esc(S.settings.plates || '25, 20, 15, 10, 5, 2.5, 1.25')}"></label>
     <label class="field"><span>Weight step for the + and − buttons (kg)</span><input type="text" inputmode="decimal" id="set-step" value="${S.settings.step}"></label>
@@ -442,11 +455,12 @@ function bodyweightCard() {
 
 views.progress = () => {
   if (!S.sessions.length) return bodyweightCard() + `<div class="card muted">No training data yet. Import your history or log a workout to see charts here.</div>`;
+  const weekly = weeklyCard(false);
   const now = new Date(); const mon = mondayOf(now); const weeks = [];
   for (let i = 25; i >= 0; i--) { const d = new Date(mon); d.setDate(d.getDate() - 7 * i); weeks.push({ d, v: 0, n: 0 }); }
   for (const s of S.sessions) {
     const w = weeks.find(w => { const e = new Date(w.d); e.setDate(e.getDate() + 7); const t = D(s.date); return t >= w.d && t < e; });
-    if (w) { w.v += volOf(s.sets); w.n++; }
+    if (w) { w.v += volOf(workSets(s)); w.n++; }
   }
   const items = weeks.map(w => ({ v: w.v, label: 'Week of ' + fmtShort(w.d.toISOString()), short: w.d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }));
   const last4 = weeks.slice(-4), last12 = weeks.slice(-12);
@@ -455,7 +469,7 @@ views.progress = () => {
   for (const s of S.sessions) { for (const p of sessionPRs(s)) { recent.push({ s, p }); } if (recent.length >= 40) break; }
   const recentShow = recent.slice(0, 12);
   const best = [...S.byEx.entries()].filter(([id, r]) => r.bestE1rm > 0).sort((a, b) => b[1].bestE1rm - a[1].bestE1rm).slice(0, 12);
-  return bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
+  return weekly + bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
     <div class="stat-row" style="margin-top:8px"><span class="stat">last 4 weeks <b>${sum(last4, 'n')}</b> sessions</span><span class="stat"><b>${(sum(last12, 'n') / 12).toFixed(1)}</b> sessions per week (12 wk avg)</span></div></div>
    ${muscleCard()}
    <h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
@@ -546,6 +560,49 @@ function celebrate(pr) {
     const t = audioCtx.currentTime + k * 0.11; g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25); o.start(t); o.stop(t + 0.27); }); } catch { }
 }
 
+// ---------- weekly summary
+const hm = min => { const m = Math.round(min || 0); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min' : m + ' min'; };
+function weekStats(mon) {
+  const end = new Date(mon); end.setDate(end.getDate() + 7);
+  const ss = S.sessions.filter(s => { const t = D(s.date); return t >= mon && t < end; });
+  const mu = new Map(); let sets = 0, vol = 0, mins = 0, prs = [];
+  for (const s of ss) {
+    const ws = workSets(s); sets += ws.length; vol += volOf(ws); mins += s.durationMin || 0;
+    for (const st of ws) if (st.reps > 0 || st.time > 0) { const m = S.exercises.get(st.exerciseId)?.muscle || 'No muscle set'; mu.set(m, (mu.get(m) || 0) + 1); }
+    for (const p of sessionPRs(s)) prs.push(p);
+  }
+  return { n: ss.length, sets, vol, mins, prs, muscles: [...mu.entries()].sort((x, y) => y[1] - x[1]) };
+}
+const delta = (cur, prev) => !prev ? '' : (() => { const d = Math.round((cur - prev) / prev * 100); return `<span class="dl ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}%</span>`; })();
+function weeklyCard(compact) {
+  const off = S.wkOff || 0, mon = mondayOf(new Date()); mon.setDate(mon.getDate() - 7 * (compact ? 0 : -off));
+  const prevMon = new Date(mon); prevMon.setDate(prevMon.getDate() - 7);
+  const w = weekStats(mon), p = weekStats(prevMon), end = new Date(mon); end.setDate(end.getDate() + 6);
+  const label = off === 0 || compact ? 'This week' : off === -1 ? 'Last week' : `${mon.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} to ${end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+  const stat = (v, l, d) => `<div class="ws"><b>${v}</b><span>${l}</span>${d || ''}</div>`;
+  if (compact) return `<a class="card tap" href="#/progress" style="text-decoration:none;color:inherit"><div class="title">This week</div><div class="wgrid">${stat(w.n, w.n === 1 ? 'session' : 'sessions', delta(w.n, p.n))}${stat(fmtVol(w.vol), 'kg volume', delta(w.vol, p.vol))}${stat(w.prs.length, w.prs.length === 1 ? 'PR' : 'PRs')}</div></a>`;
+  const maxM = Math.max(1, ...w.muscles.map(x => x[1]));
+  return `<div class="card"><div class="row" style="align-items:center"><button class="btn small" data-act="wk-nav" data-n="-1" aria-label="Previous week">‹</button><div class="grow" style="text-align:center"><div class="title" style="margin:0">${label}</div><div class="muted">vs the week before</div></div><button class="btn small" data-act="wk-nav" data-n="1" aria-label="Next week" ${off >= 0 ? 'disabled' : ''}>›</button></div>
+    ${w.n ? `<div class="wgrid" style="margin-top:12px">${stat(w.n, w.n === 1 ? 'session' : 'sessions', delta(w.n, p.n))}${stat(hm(w.mins), 'training time', delta(w.mins, p.mins))}${stat(w.sets, 'working sets', delta(w.sets, p.sets))}${stat(fmtVol(w.vol), 'kg volume', delta(w.vol, p.vol))}</div>
+    ${w.prs.length ? `<div style="margin-top:12px"><b>🏆 ${w.prs.length} personal record${w.prs.length === 1 ? '' : 's'}</b><ul class="wprs">${w.prs.slice(0, 6).map(r => `<li>${esc(exName(r.id))}: ${fmt(r.value)}${r.type === 'Weight' ? ' kg' : ' kg est. 1RM'}</li>`).join('')}</ul></div>` : ''}
+    ${w.muscles.length ? `<div style="margin-top:12px"><b>Sets per muscle</b><div class="bars">${w.muscles.slice(0, 8).map(([m, n]) => `<div class="bar-row"><span>${esc(m)}</span><div class="bar-track"><div class="bar-fill" style="width:${(n / maxM * 100).toFixed(0)}%"></div></div><span class="mono">${n}</span></div>`).join('')}</div></div>` : ''}`
+    : `<p class="muted" style="margin:12px 0 0">No workouts logged this week.</p>`}</div>`;
+}
+
+// ---------- workout recap
+function showRecap(s) {
+  const ws = workSets(s), vol = volOf(ws), prs = sessionPRs(s);
+  const prev = S.sessions.find(x => x.id !== s.id && x.date < s.date && (s.workoutId ? x.workoutId === s.workoutId : x.workoutName === s.workoutName));
+  const pv = prev ? volOf(workSets(prev)) : 0, exCount = new Set(ws.map(x => x.exerciseId)).size;
+  const dl = (c, p) => p ? ` ${delta(c, p)}` : '';
+  modal(`<div class="recap"><div class="title" style="font-size:1.2rem">Workout complete 🎉</div><div class="muted">${esc(s.workoutName)}</div>
+    <div class="wgrid" style="margin-top:12px"><div class="ws"><b>${hm(s.durationMin)}</b><span>duration</span>${prev?.durationMin ? delta(s.durationMin, prev.durationMin) : ''}</div><div class="ws"><b>${fmtVol(vol)}</b><span>kg volume</span>${dl(vol, pv)}</div><div class="ws"><b>${ws.length}</b><span>working sets</span></div><div class="ws"><b>${exCount}</b><span>exercises</span></div></div>
+    ${prs.length ? `<div style="margin-top:12px"><b>🏆 ${prs.length} new personal record${prs.length === 1 ? '' : 's'}</b><ul class="wprs">${prs.map(r => `<li>${esc(exName(r.id))}: ${fmt(r.value)}${r.type === 'Weight' ? ' kg' : ' kg est. 1RM'} <span class="muted">(was ${fmt(r.prev)})</span></li>`).join('')}</ul></div>` : ''}
+    ${prev ? `<p class="muted" style="margin:12px 0 0">Compared with ${fmtDate(prev.date)}, the last time you did this workout.</p>` : `<p class="muted" style="margin:12px 0 0">First time logged for this workout, so there is nothing to compare with yet.</p>`}
+    <div class="row" style="margin-top:14px"><button class="btn primary grow" data-act="recap-done">Done</button><button class="btn grow" data-act="recap-view" data-id="${s.id}">View session</button></div></div>`);
+  if (prs.length) celebrate({ name: `${prs.length} new PR${prs.length === 1 ? '' : 's'}!`, text: exName(prs[0].id), sub: 'Great session' });
+}
+
 // ---------- rest timer and screen wake lock
 let audioCtx = null, restTimer = null, wakeLock = null;
 function unlockAudio() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch { } }
@@ -607,7 +664,7 @@ function muscleStats() {
   const now = new Date(), mon = mondayOf(now), since = now.getTime() - 28 * 864e5, m = new Map();
   for (const s of S.sessions) {
     const t = D(s.date); if (t.getTime() < since) break;
-    for (const st of s.sets) {
+    for (const st of workSets(s)) {
       if (!(st.reps > 0 || st.time > 0)) continue;
       const mu = S.exercises.get(st.exerciseId)?.muscle || '';
       const r = m.get(mu) || { four: 0, week: 0 }; r.four++; if (t >= mon) r.week++; m.set(mu, r);
@@ -620,7 +677,7 @@ function muscleCard() {
   const rows = muscleStats(); if (!rows.length) return '';
   const max = Math.max(1, ...rows.map(r => r.avg));
   const unassigned = [...S.exercises.values()].filter(e => !e.muscle && S.byEx.has(e.id)).sort((a, b) => a.name.localeCompare(b.name));
-  return `<div class="card"><div class="title">Sets per muscle each week</div><div class="muted">Average of the last 4 weeks, with this week so far. Every logged set counts, including warm-up and rehab sets. Only the main muscle of each exercise is counted.</div>
+  return `<div class="card"><div class="title">Sets per muscle each week</div><div class="muted">Average of the last 4 weeks, with this week so far. Warm-up sets are left out (you can change that in Settings). Only the main muscle of each exercise is counted.</div>
     <div class="bars">${rows.map(r => `<div class="bar-row"><span>${esc(r.muscle || 'No muscle set')}</span><div class="bar-track"><div class="bar-fill" style="width:${(r.avg / max * 100).toFixed(0)}%"></div></div><span class="mono">${r.avg.toFixed(1)} · now ${r.week}</span></div>`).join('')}</div>
     ${unassigned.length ? `<details style="margin-top:12px"><summary>Choose a muscle for ${unassigned.length} exercises</summary><div class="list" style="margin-top:8px">${unassigned.map(e => `<label class="field"><span>${esc(e.name)}</span>${muscleSelect(e.id, '')}</label>`).join('')}</div></details>` : ''}</div>`;
 }
@@ -852,9 +909,9 @@ view.addEventListener('change', e => {
   else if (t.dataset.exmuscle) {
     const ex = S.exercises.get(t.dataset.exmuscle); if (!ex) return; ex.muscle = t.value; saveRec('exercises', ex); toast('Saved'); routeKeep();
   }
-  else if (['set-rest', 'set-sound', 'set-vib', 'set-step', 'set-bar', 'set-plates'].includes(t.id)) {
+  else if (['set-rest', 'set-sound', 'set-vib', 'set-step', 'set-bar', 'set-plates', 'set-warm'].includes(t.id)) {
     const r = parseInt($('#set-rest').value, 10), st = parseNum($('#set-step').value);
-    S.settings = { ...S.settings, rest: r > 0 && r < 1800 ? r : 90, step: st > 0 && st <= 25 ? st : 2.5, sound: $('#set-sound').checked, vibrate: $('#set-vib').checked, bar: (parseNum($('#set-bar').value) >= 0 && parseNum($('#set-bar').value) <= 60) ? parseNum($('#set-bar').value) : 20, plates: ($('#set-plates').value.split(/[ ,;]+/).map(parseNum).filter(x => x > 0).join(', ')) || '25, 20, 15, 10, 5, 2.5, 1.25' };
+    S.settings = { ...S.settings, rest: r > 0 && r < 1800 ? r : 90, step: st > 0 && st <= 25 ? st : 2.5, sound: $('#set-sound').checked, vibrate: $('#set-vib').checked, countWarm: $('#set-warm').checked, bar: (parseNum($('#set-bar').value) >= 0 && parseNum($('#set-bar').value) <= 60) ? parseNum($('#set-bar').value) : 20, plates: ($('#set-plates').value.split(/[ ,;]+/).map(parseNum).filter(x => x > 0).join(', ')) || '25, 20, 15, 10, 5, 2.5, 1.25' };
     if (t.id === 'set-sound' && t.checked) unlockAudio();
     DB.setMeta('settings', S.settings); toast('Saved');
   }
@@ -889,6 +946,11 @@ document.addEventListener('click', async e => {
   else if (act === 'rest-skip') stopRest();
   else if (act === 'rest-add') { if (S.rest) { S.rest.end += +b.dataset.s * 1000; S.rest.fired = false; $('#rest').className = 'restbar'; tickRest(); } }
   else if (act === 'close') closeModal();
+  else if (act === 'recap-done') closeModal();
+  else if (act === 'recap-view') { closeModal(); location.hash = '#/session/' + b.dataset.id; }
+  else if (act === 'wk-nav') { S.wkOff = Math.min(0, (S.wkOff || 0) + (+b.dataset.n)); routeKeep(); }
+  else if (act === 'ex-note') { const ex = S.exercises.get(b.dataset.id); if (!ex) return; modal(`<div class="title">${esc(ex.name)}</div><label class="field"><span>My note (saved with the exercise, shown while you train)</span><textarea id="exnote-t" rows="3" style="width:100%">${esc(ex.myNote || '')}</textarea></label><div class="row"><button class="btn primary grow" data-act="ex-note-save" data-id="${ex.id}">Save</button><button class="btn" data-act="close">Cancel</button></div>`); setTimeout(() => $('#exnote-t')?.focus(), 50); }
+  else if (act === 'ex-note-save') { const ex = S.exercises.get(b.dataset.id); if (!ex) return; ex.myNote = $('#exnote-t').value.trim(); await saveRec('exercises', ex); closeModal(); route(); }
   else if (act === 'pick') S.pickCb(b.dataset.id);
   else if (act === 'create-ex') createExercise();
   else if (act === 'del-session') modal(`<div class="title">Delete this session?</div><p class="muted">This cannot be undone. Export a backup first if unsure.</p><button class="btn danger" data-act="del-go" data-id="${b.dataset.id}">Delete</button><button class="btn" data-act="close">Cancel</button>`);
