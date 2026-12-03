@@ -515,6 +515,35 @@ views.program = id => {
 };
 
 
+
+// ---------- PR celebration
+function checkLivePR(itemIdx, setIdx) {
+  const it = S.active.items[itemIdx], st = it.sets[setIdx], ex = S.exercises.get(it.exerciseId);
+  if (!st || ex?.kind === 'time' || !(st.weight > 0) || !(st.reps > 0)) return null;
+  let pw = 0, pe = 0;
+  for (const o of (S.byEx.get(it.exerciseId)?.sessions || [])) for (const x of o.sets) { pw = Math.max(pw, x.weight || 0); pe = Math.max(pe, e1rm(x.weight, x.reps)); }
+  if (pw === 0) return null; // first time with this exercise: nothing to beat
+  S.active.items.forEach((o, oi) => { if (o.exerciseId !== it.exerciseId) return; o.sets.forEach((x, xj) => { if (x.done && !(oi === itemIdx && xj === setIdx)) { pw = Math.max(pw, x.weight || 0); pe = Math.max(pe, e1rm(x.weight, x.reps)); } }); });
+  if (st.weight > pw) return { name: ex?.name || 'Exercise', text: `${fmt(st.weight)} kg × ${st.reps}`, sub: `Heaviest ever, was ${fmt(pw)} kg` };
+  if (e1rm(st.weight, st.reps) > pe + 0.05) return { name: ex?.name || 'Exercise', text: `${fmt(st.weight)} kg × ${st.reps}`, sub: `New best estimated 1RM, ${fmt(e1rm(st.weight, st.reps))} kg` };
+  return null;
+}
+function celebrate(pr) {
+  const old = document.getElementById('prpop'); if (old) old.remove();
+  const pop = document.createElement('div'); pop.id = 'prpop'; pop.className = 'pr-pop';
+  pop.innerHTML = `<div class="pr-t">🏆 New PR!</div><div class="pr-n">${esc(pr.name)}</div><div class="pr-v">${esc(pr.text)}</div><div class="pr-s">${esc(pr.sub)}</div>`;
+  document.body.appendChild(pop); setTimeout(() => pop.remove(), 3600);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const box = document.createElement('div'); box.className = 'confetti'; const cols = ['#ff8a3d', '#22c997', '#4c8dff', '#9b72ff', '#ff4d7d', '#ffd43b'];
+    for (let k = 0; k < 36; k++) { const s = document.createElement('i'); const ang = Math.random() * Math.PI - Math.PI, d = 90 + Math.random() * 190;
+      s.style.cssText = `--x:${Math.cos(ang) * d}px;--y:${Math.sin(ang) * d - 40}px;--r:${Math.random() * 720 - 360}deg;background:${cols[k % cols.length]};animation-delay:${Math.random() * 120}ms`; box.appendChild(s); }
+    document.body.appendChild(box); setTimeout(() => box.remove(), 2000);
+  }
+  try { if (S.settings.vibrate && navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 140]); } catch { }
+  try { if (S.settings.sound && audioCtx) [523, 659, 784, 1046].forEach((f, k) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'triangle'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime + k * 0.11; g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25); o.start(t); o.stop(t + 0.27); }); } catch { }
+}
+
 // ---------- rest timer and screen wake lock
 let audioCtx = null, restTimer = null, wakeLock = null;
 function unlockAudio() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch { } }
@@ -773,7 +802,7 @@ document.addEventListener('click', async e => {
   else if (act === 'toggle') {
     const it = S.active.items[i], st = it.sets[j]; st.done = !st.done; saveActive();
     b.closest('.set').classList.toggle('done', st.done); updateProgress();
-    if (st.done) { unlockAudio(); startRest(parseInt(it.plan.rest, 10) || S.settings.rest); }
+    if (st.done) { unlockAudio(); startRest(parseInt(it.plan.rest, 10) || S.settings.rest); const pr = checkLivePR(i, j); if (pr) celebrate(pr); }
   }
   else if (act === 'add-set') { const it = S.active.items[i]; const l = it.sets[it.sets.length - 1] || {}; it.sets.push({ weight: l.weight ?? null, reps: l.reps ?? null, time: l.time ?? null, rir: l.rir ?? null, done: false }); saveActive(); route(); }
   else if (act === 'rm-set') { S.active.items[i].sets.pop(); saveActive(); route(); }
