@@ -469,7 +469,7 @@ views.progress = () => {
   for (const s of S.sessions) { for (const p of sessionPRs(s)) { recent.push({ s, p }); } if (recent.length >= 40) break; }
   const recentShow = recent.slice(0, 12);
   const best = [...S.byEx.entries()].filter(([id, r]) => r.bestE1rm > 0).sort((a, b) => b[1].bestE1rm - a[1].bestE1rm).slice(0, 12);
-  return weekly + bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
+  return weekly + heatCard() + coachCard() + bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
     <div class="stat-row" style="margin-top:8px"><span class="stat">last 4 weeks <b>${sum(last4, 'n')}</b> sessions</span><span class="stat"><b>${(sum(last12, 'n') / 12).toFixed(1)}</b> sessions per week (12 wk avg)</span></div></div>
    ${muscleCard()}
    <h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
@@ -587,6 +587,101 @@ function weeklyCard(compact) {
     ${w.prs.length ? `<div style="margin-top:12px"><b>🏆 ${w.prs.length} personal record${w.prs.length === 1 ? '' : 's'}</b><ul class="wprs">${w.prs.slice(0, 6).map(r => `<li>${esc(exName(r.id))}: ${fmt(r.value)}${r.type === 'Weight' ? ' kg' : ' kg est. 1RM'}</li>`).join('')}</ul></div>` : ''}
     ${w.muscles.length ? `<div style="margin-top:12px"><b>Sets per muscle</b><div class="bars">${w.muscles.slice(0, 8).map(([m, n]) => `<div class="bar-row"><span>${esc(m)}</span><div class="bar-track"><div class="bar-fill" style="width:${(n / maxM * 100).toFixed(0)}%"></div></div><span class="mono">${n}</span></div>`).join('')}</div></div>` : ''}`
     : `<p class="muted" style="margin:12px 0 0">No workouts logged this week.</p>`}</div>`;
+}
+
+// ---------- coach summary (text to paste into a Claude chat)
+function coachText(weeks) {
+  const now = new Date(), since = new Date(now.getTime() - weeks * 7 * 864e5), d10 = s => s.date.slice(0, 10);
+  const ss = S.sessions.filter(s => D(s.date) >= since).sort((x, y) => x.date.localeCompare(y.date));
+  const L = [];
+  L.push('# My training log (exported from my own app, TrainLog)');
+  L.push(`Please act as my strength coach. Period: last ${weeks} weeks (${localIso(since).slice(0, 10)} to ${localIso(now).slice(0, 10)}). Weights in kg. RIR = reps in reserve. Warm-up sets are left out of set and volume totals. "Est. 1RM" is an Epley estimate calculated by the app.`);
+  L.push('Look for: plateaus, weekly sets per muscle that look too high or too low, signs of fatigue or too much volume, and suggest concrete changes for my next 4 weeks.', '');
+  L.push('## What I want help with', '(write your question here)', '');
+  if (!ss.length) { L.push('No sessions were logged in this period.'); return L.join('\n'); }
+  const mins = ss.reduce((n, s) => n + (s.durationMin || 0), 0), progs = [...new Set(ss.map(s => s.programName).filter(Boolean))];
+  L.push('## Overview', `- ${ss.length} sessions (${(ss.length / weeks).toFixed(1)} per week), average ${Math.round(mins / ss.length)} min each`, `- Program(s): ${progs.join(', ') || 'n/a'}`);
+  const bw = S.bw.filter(b => D(b.date + 'T12:00:00') >= since);
+  if (bw.length) L.push(`- Bodyweight: ${fmt(bw[0].kg)} kg (${bw[0].date}) to ${fmt(bw[bw.length - 1].kg)} kg (${bw[bw.length - 1].date}), ${bw.length} entries`);
+  L.push('', '## Per week', 'Week starting | sessions | working sets | volume kg');
+  const mon = mondayOf(now);
+  for (let i = weeks - 1; i >= 0; i--) { const m = new Date(mon); m.setDate(m.getDate() - 7 * i); const w = weekStats(m); L.push(`${localIso(m).slice(0, 10)} | ${w.n} | ${w.sets} | ${fmtVol(w.vol)}`); }
+  const mu = new Map();
+  for (const s of ss) for (const st of workSets(s)) if (st.reps > 0 || st.time > 0) { const m = S.exercises.get(st.exerciseId)?.muscle || 'No muscle set'; mu.set(m, (mu.get(m) || 0) + 1); }
+  L.push('', '## Working sets per muscle (average per week over the period)');
+  for (const [m, n] of [...mu.entries()].sort((x, y) => y[1] - x[1])) L.push(`- ${m}: ${(n / weeks).toFixed(1)}`);
+  L.push('(Only the main muscle of each exercise is counted.)');
+  const ex = new Map();
+  for (const s of ss) {
+    const per = new Map();
+    for (const st of workSets(s)) { if (!per.has(st.exerciseId)) per.set(st.exerciseId, []); per.get(st.exerciseId).push(st); }
+    for (const [id, sets] of per) {
+      const e = ex.get(id) || { id, n: 0, sets: 0, tops: [], best1: 0, bestT: 0 }; e.n++; e.sets += sets.length;
+      const reps = sets.filter(x => x.reps > 0 && x.weight >= 0);
+      if (reps.length) { const top = reps.reduce((b, x) => (x.weight > b.weight || (x.weight === b.weight && x.reps > b.reps)) ? x : b); e.tops.push({ d: d10(s), top }); for (const x of reps) e.best1 = Math.max(e.best1, e2(x)); }
+      else for (const x of sets) if (x.time > 0) e.bestT = Math.max(e.bestT, x.time);
+      ex.set(id, e);
+    }
+  }
+  function e2(x) { return e1rm(x.weight, x.reps); }
+  const fs = x => `${x.weight > 0 ? fmt(x.weight) : 'BW'}x${x.reps}${x.rir != null && x.rir !== '' ? ' @RIR' + x.rir : ''}`;
+  L.push('', '## Exercises (most sets first; top set per session = heaviest working set)');
+  for (const e of [...ex.values()].sort((x, y) => y.sets - x.sets).slice(0, 14)) {
+    const info = S.exercises.get(e.id), name = info?.name || 'Exercise';
+    if (!e.tops.length) { L.push(`- ${name}${info?.muscle ? ' (' + info.muscle + ')' : ''}: ${e.n} sessions, ${e.sets} sets${e.bestT ? ', best time ' + e.bestT + ' s' : ''}`); continue; }
+    const f = e.tops[0], l = e.tops[e.tops.length - 1];
+    L.push(`- ${name}${info?.muscle ? ' (' + info.muscle + ')' : ''}: ${e.n} sessions, ${e.sets} sets. Top set ${f.d}: ${fs(f.top)} -> ${l.d}: ${fs(l.top)}${e.best1 > 0 ? `. Best est. 1RM ${fmt(Math.round(e.best1 * 10) / 10)} kg` : ' (bodyweight)'}. Last sessions: ${e.tops.slice(-3).map(t => `${t.d} ${fs(t.top)}`).join('; ')}`);
+  }
+  const prs = []; for (const s of ss) for (const p of sessionPRs(s)) prs.push(`${d10(s)} ${exName(p.id)}: ${p.type === 'Weight' ? fmt(p.value) + ' kg (was ' + fmt(p.prev) + ')' : fmt(Math.round(p.value * 10) / 10) + ' kg est. 1RM (was ' + fmt(Math.round(p.prev * 10) / 10) + ')'}`);
+  if (prs.length) { L.push('', `## Personal records in this period (${prs.length})`); prs.slice(-15).forEach(x => L.push('- ' + x)); }
+  L.push('', '## My last 2 sessions in full');
+  for (const s of ss.slice(-2).reverse()) {
+    L.push(`### ${d10(s)} ${s.workoutName}${s.durationMin ? ', ' + Math.round(s.durationMin) + ' min' : ''}${s.difficulty ? ', difficulty ' + s.difficulty + '/5' : ''}`);
+    const g = new Map(); for (const st of workSets(s)) { if (!g.has(st.exerciseId)) g.set(st.exerciseId, []); g.get(st.exerciseId).push(st); }
+    for (const [id, sets] of g) L.push(`- ${exName(id)}: ${sets.map(x => x.time > 0 && !(x.reps > 0) ? x.time + 's' : fs(x)).join(', ')}`);
+    if (s.note) L.push(`Note: ${s.note}`);
+  }
+  return L.join('\n');
+}
+function coachCard() {
+  const w = S.ui?.coachW || 8, txt = coachText(w);
+  return `<div class="card"><div class="title">Ask my coach</div><p class="muted">Makes a text summary of your training that you paste into a Claude chat to get advice. Nothing is sent anywhere until you paste it yourself.</p>
+    ${btnGroup('coachw', [[4, '4 weeks'], [8, '8 weeks'], [12, '12 weeks']], w).replace(/data-v="(\d+)"/g, 'data-v="$1"')}
+    <button class="btn primary" style="width:100%;margin-top:10px" data-act="coach-open">Open in Claude with my summary</button>
+    <div class="row" style="margin-top:8px"><button class="btn grow" data-act="coach-copy">Copy only</button><button class="btn grow" data-act="coach-dl">Save as .txt</button></div>
+    <p class="muted" style="margin:8px 0 0;font-size:.82rem">Opens a new Claude chat with the text already filled in. Add your question and press send. The text is also copied, so you can paste it if the chat opens empty.</p>
+    <details style="margin-top:10px"><summary>Preview (${txt.length.toLocaleString('en-GB')} characters)</summary><pre class="coachpre" id="coach-pre">${esc(txt)}</pre></details></div>`;
+}
+
+// ---------- muscle heatmap
+function heatCard() {
+  const mode = S.ui?.heat || 'week', rows = muscleStats(), val = {};
+  for (const r of rows) { const k = r.muscle === 'Core' ? 'Abdominals' : r.muscle; val[k] = (val[k] || 0) + (mode === 'week' ? r.week : r.avg); }
+  const tgt = 10, fill = m => { const v = val[m] || 0; return v > 0 ? `fill="var(--accent)" fill-opacity="${(0.22 + 0.78 * Math.min(1, v / tgt)).toFixed(2)}"` : `fill="var(--surface)" fill-opacity=".65" stroke="var(--line)" stroke-width="1"`; };
+  const z = (m, shape) => shape.replace('/>', ` ${fill(m)} class="mz"><title>${m}: ${(val[m] || 0).toFixed(mode === 'week' ? 0 : 1)} sets</title></${shape.match(/^<(\w+)/)[1]}>`);
+  const el = (cx, cy, rx, ry, rot = 0) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"${rot ? ` transform="rotate(${rot} ${cx} ${cy})"` : ''}/>`;
+  const mir = (f) => f(0) + f(1);
+  const base = `<g fill="var(--line)" fill-opacity=".55"><circle cx="100" cy="22" r="14"/><rect x="92" y="34" width="16" height="12" rx="4"/><path d="M60 48 Q100 38 140 48 L130 126 Q100 136 70 126 Z"/>
+    <ellipse cx="52" cy="76" rx="9" ry="23" transform="rotate(12 52 76)"/><ellipse cx="148" cy="76" rx="9" ry="23" transform="rotate(-12 148 76)"/><ellipse cx="45" cy="114" rx="8" ry="21" transform="rotate(8 45 114)"/><ellipse cx="155" cy="114" rx="8" ry="21" transform="rotate(-8 155 114)"/>
+    <ellipse cx="86" cy="162" rx="15" ry="34"/><ellipse cx="114" cy="162" rx="15" ry="34"/><ellipse cx="85" cy="206" rx="10" ry="22"/><ellipse cx="115" cy="206" rx="10" ry="22"/></g>`;
+  const L = (x, rot) => x, mirX = x => 200 - x;
+  const front = base +
+    z('Shoulders', el(62, 54, 11, 10)) + z('Shoulders', el(138, 54, 11, 10)) + z('Chest', el(84, 70, 15, 12)) + z('Chest', el(116, 70, 15, 12)) +
+    z('Abdominals', '<rect x="88" y="88" width="24" height="38" rx="9"/>') +
+    z('Biceps', el(52, 76, 7, 17, 12)) + z('Biceps', el(148, 76, 7, 17, -12)) + z('Forearms', el(45, 114, 6, 17, 8)) + z('Forearms', el(155, 114, 6, 17, -8)) +
+    z('Quadriceps', el(86, 160, 13, 30)) + z('Quadriceps', el(114, 160, 13, 30));
+  const back = base +
+    z('Traps', '<path d="M100 41 L82 54 L100 82 L118 54 Z"/>') + z('Shoulders', el(62, 54, 11, 10)) + z('Shoulders', el(138, 54, 11, 10)) +
+    z('Lats', el(80, 96, 12, 24, -8)) + z('Lats', el(120, 96, 12, 24, 8)) + z('Middle Back', el(100, 84, 11, 11)) + z('Lower Back', '<rect x="89" y="108" width="22" height="18" rx="7"/>') +
+    z('Triceps', el(52, 76, 7, 17, 12)) + z('Triceps', el(148, 76, 7, 17, -12)) + z('Forearms', el(45, 114, 6, 17, 8)) + z('Forearms', el(155, 114, 6, 17, -8)) +
+    z('Glutes', el(88, 140, 14, 12)) + z('Glutes', el(112, 140, 14, 12)) + z('Hamstrings', el(86, 170, 12, 22)) + z('Hamstrings', el(114, 170, 12, 22)) + z('Calves', el(85, 206, 9, 18)) + z('Calves', el(115, 206, 9, 18));
+  const chips = MUSCLES.filter(m => m !== 'Core').map(m => [m, val[m] || 0]).sort((x, y) => y[1] - x[1]);
+  const nomu = rows.filter(r => !r.muscle).reduce((n, r) => n + (mode === 'week' ? r.week : r.avg), 0);
+  return `<div class="card"><div class="title">Muscle heatmap</div><p class="muted" style="margin-bottom:8px">Working sets per muscle. Darker means more sets, full colour at ${tgt} or more.</p>
+    ${btnGroup('heat', [['week', 'This week'], ['avg', '4-week average']], mode)}
+    <svg viewBox="0 0 410 246" class="heat" role="img" aria-label="Muscle heatmap, front and back"><g>${front}</g><g transform="translate(210 0)">${back}</g><text x="100" y="242" text-anchor="middle" class="hl">Front</text><text x="310" y="242" text-anchor="middle" class="hl">Back</text></svg>
+    <div class="chips">${chips.map(([m, v]) => `<span class="chip ${v ? '' : 'zero'}"><b>${mode === 'week' ? v : v.toFixed(1)}</b> ${m}</span>`).join('')}</div>
+    ${nomu > 0.04 ? `<p class="muted" style="margin:8px 0 0;font-size:.82rem">${mode === 'week' ? nomu : nomu.toFixed(1)} sets are not shown because their exercise has no muscle assigned (set it further down).</p>` : ''}</div>`;
 }
 
 // ---------- workout recap
@@ -947,6 +1042,25 @@ document.addEventListener('click', async e => {
   else if (act === 'rest-add') { if (S.rest) { S.rest.end += +b.dataset.s * 1000; S.rest.fired = false; $('#rest').className = 'restbar'; tickRest(); } }
   else if (act === 'close') closeModal();
   else if (act === 'recap-done') closeModal();
+  else if (act === 'coachw') { S.ui = { ...S.ui, coachW: +b.dataset.v }; routeKeep(); }
+  else if (act === 'heat') { S.ui = { ...S.ui, heat: b.dataset.v }; routeKeep(); }
+  else if (act === 'coach-open') {
+    const txt = coachText(S.ui?.coachW || 8), enc = encodeURIComponent(txt), big = enc.length > 12000;
+    try { navigator.clipboard.writeText(txt).catch(() => { }); } catch { }
+    const q = big ? encodeURIComponent('My training summary from TrainLog is on my clipboard. I will paste it below:\n\n') : enc;
+    window.open('https://claude.ai/new?q=' + q, '_blank', 'noopener');
+    toast(big ? 'Summary copied. Paste it into the new Claude chat.' : 'Opening Claude. If the chat is empty, paste (the summary is copied).');
+  }
+  else if (act === 'coach-copy') {
+    const txt = coachText(S.ui?.coachW || 8); let ok = false;
+    try { await navigator.clipboard.writeText(txt); ok = true; } catch { }
+    if (!ok) { const pre = $('#coach-pre'); const ta = document.createElement('textarea'); ta.value = txt; ta.style.cssText = 'position:fixed;opacity:0;top:0'; document.body.appendChild(ta); ta.select(); try { ok = document.execCommand('copy'); } catch { } ta.remove(); }
+    toast(ok ? 'Copied. Paste it into a Claude chat.' : 'Could not copy. Open the preview and copy it by hand, or save as .txt.');
+  }
+  else if (act === 'coach-dl') {
+    const blob = new Blob([coachText(S.ui?.coachW || 8)], { type: 'text/plain' }), el = document.createElement('a'); el.href = URL.createObjectURL(blob); el.download = `trainlog-coach-summary-${localIso().slice(0, 10)}.txt`;
+    document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(el.href), 5000);
+  }
   else if (act === 'recap-view') { closeModal(); location.hash = '#/session/' + b.dataset.id; }
   else if (act === 'wk-nav') { S.wkOff = Math.min(0, (S.wkOff || 0) + (+b.dataset.n)); routeKeep(); }
   else if (act === 'ex-note') { const ex = S.exercises.get(b.dataset.id); if (!ex) return; modal(`<div class="title">${esc(ex.name)}</div><label class="field"><span>My note (saved with the exercise, shown while you train)</span><textarea id="exnote-t" rows="3" style="width:100%">${esc(ex.myNote || '')}</textarea></label><div class="row"><button class="btn primary grow" data-act="ex-note-save" data-id="${ex.id}">Save</button><button class="btn" data-act="close">Cancel</button></div>`); setTimeout(() => $('#exnote-t')?.focus(), 50); }
