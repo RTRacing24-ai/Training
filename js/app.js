@@ -469,7 +469,7 @@ views.progress = () => {
   for (const s of S.sessions) { for (const p of sessionPRs(s)) { recent.push({ s, p }); } if (recent.length >= 40) break; }
   const recentShow = recent.slice(0, 12);
   const best = [...S.byEx.entries()].filter(([id, r]) => r.bestE1rm > 0).sort((a, b) => b[1].bestE1rm - a[1].bestE1rm).slice(0, 12);
-  return weekly + heatCard() + coachCard() + bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
+  return weekly + coachCard() + bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
     <div class="stat-row" style="margin-top:8px"><span class="stat">last 4 weeks <b>${sum(last4, 'n')}</b> sessions</span><span class="stat"><b>${(sum(last12, 'n') / 12).toFixed(1)}</b> sessions per week (12 wk avg)</span></div></div>
    ${muscleCard()}
    <h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
