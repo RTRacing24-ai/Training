@@ -284,7 +284,7 @@ views.exercises = () => {
   const q = (S.ui?.eq || '').toLowerCase();
   const all = [...S.exercises.values()].filter(e => !q || e.name.toLowerCase().includes(q) || (e.muscle || '').toLowerCase().includes(q))
     .sort((a, b) => ((S.byEx.get(b.id)?.sessions[0]?.session.date || '').localeCompare(S.byEx.get(a.id)?.sessions[0]?.session.date || '')) || a.name.localeCompare(b.name));
-  return `<input type="search" id="eq" placeholder="Search exercise or muscle" value="${esc(S.ui?.eq || '')}"><div class="list">${all.map(e => {
+  return `<div class="row" style="margin-bottom:10px"><button class="btn primary grow" data-act="ex-new">+ New exercise</button><button class="btn grow" data-act="ex-starter">Add common ones</button></div><input type="search" id="eq" placeholder="Search exercise or muscle" value="${esc(S.ui?.eq || '')}"><div class="list">${all.map(e => {
     const r = S.byEx.get(e.id);
     return `<a class="card tap" href="#/exercise/${e.id}" style="text-decoration:none;color:inherit"><div class="row"><div class="grow"><div class="title">${esc(e.name)}</div>
       <div class="muted">${esc(e.muscle || '')}${r ? ' · last ' + fmtShort(r.sessions[0].session.date) : ' · not logged'}</div></div>
@@ -295,7 +295,7 @@ views.exercises = () => {
 views.exercise = id => {
   const e = S.exercises.get(id); if (!e) return `<div class="card">Exercise not found.</div>`;
   const r = S.byEx.get(id);
-  let h = `<div class="card"><div class="title">${esc(e.name)}</div><div class="muted">${esc([e.muscle, e.equipment].filter(Boolean).join(' · '))}</div><label class="field" style="margin-top:8px"><span>Muscle group (used in the weekly sets chart)</span>${muscleSelect(e.id, e.muscle)}</label>
+  let h = `<div class="card"><div class="row" style="align-items:flex-start"><div class="grow"><div class="title">${esc(e.name)}</div><div class="muted">${esc([e.muscle, e.equipment].filter(Boolean).join(' · '))}</div></div><button class="btn small" data-act="ex-edit" data-id="${e.id}">Edit</button></div><label class="field" style="margin-top:8px"><span>Muscle group (used in the weekly sets chart)</span>${muscleSelect(e.id, e.muscle)}</label>
     ${r ? `<div class="stat-row" style="margin-top:8px">${e.kind === 'time' ? `<span class="stat">best time <b>${fmt(r.bestTime || 0)}</b> s</span>` : `<span class="stat">top weight <b>${fmt(r.topWeight)}</b> kg</span><span class="stat">best est. 1RM <b>${fmt(Math.round(r.bestE1rm * 10) / 10)}</b> kg</span>`}<span class="stat"><b>${r.sessions.length}</b> sessions</span></div>` : '<p class="muted">Not logged yet.</p>'}
     ${e.notes ? `<details style="margin-top:10px"><summary>Instructions</summary><p style="white-space:pre-wrap">${esc(e.notes)}</p></details>` : ''}</div>`;
   if (r) {
@@ -1042,6 +1042,27 @@ document.addEventListener('click', async e => {
   else if (act === 'rest-add') { if (S.rest) { S.rest.end += +b.dataset.s * 1000; S.rest.fired = false; $('#rest').className = 'restbar'; tickRest(); } }
   else if (act === 'close') closeModal();
   else if (act === 'recap-done') closeModal();
+  else if (act === 'ex-new') openExForm(null, id => { closeModal(); location.hash = '#/exercise/' + id; });
+  else if (act === 'ex-starter') openStarter();
+  else if (act === 'ex-edit') openExForm(S.exercises.get(b.dataset.id), () => { closeModal(); route(); });
+  else if (act === 'ex-save') {
+    const name = ($('#exf-name').value || '').trim(); if (!name) { toast('Give the exercise a name'); return; }
+    const dup = [...S.exercises.values()].find(x => x.id !== S.exForm.id && x.name.trim().toLowerCase() === name.toLowerCase());
+    if (dup) { toast('You already have an exercise with that name'); return; }
+    const old = S.exForm.id ? S.exercises.get(S.exForm.id) : null;
+    const ex = { ...(old || { id: 'c_' + uid(), secondary: [] }), name, kind: $('#exf-kind').value, muscle: $('#exf-muscle').value, equipment: $('#exf-eq').value.trim(), notes: $('#exf-notes').value.trim() };
+    await saveRec('exercises', ex); S.exercises.set(ex.id, ex); buildIndex(); const cb = S.exForm.cb; S.exForm = null; toast('Saved'); cb && cb(ex.id);
+  }
+  else if (act === 'ex-del') {
+    const id = S.exForm?.id; if (!id || S.byEx.has(id)) return;
+    if (!confirm('Delete this exercise?')) return;
+    await delRec('exercises', id); S.exercises.delete(id); S.exForm = null; closeModal(); location.hash = '#/exercises'; toast('Deleted');
+  }
+  else if (act === 'starter-add') {
+    const ids = [...document.querySelectorAll('.stx:checked')].map(x => +x.value); if (!ids.length) { toast('Tick at least one'); return; }
+    for (const k of ids) { const s = STARTER[k]; const ex = { id: 'c_' + uid(), name: s[0], kind: s[3] || 'reps', muscle: s[1], secondary: [], equipment: s[2], notes: '' }; await saveRec('exercises', ex); S.exercises.set(ex.id, ex); }
+    buildIndex(); closeModal(); route(); toast(`Added ${ids.length} exercise${ids.length === 1 ? '' : 's'}`);
+  }
   else if (act === 'coachw') { S.ui = { ...S.ui, coachW: +b.dataset.v }; routeKeep(); }
   else if (act === 'heat') { S.ui = { ...S.ui, heat: b.dataset.v }; routeKeep(); }
   else if (act === 'coach-open') {
@@ -1157,9 +1178,46 @@ function pickExercise(onPick) {
 }
 async function createExercise() {
   const name = ($('#pkq').value || '').trim(); if (!name) return;
-  const ex = { id: 'c_' + uid(), name, kind: 'reps', muscle: '', secondary: [], equipment: '', notes: '' };
-  await saveRec('exercises', ex); S.exercises.set(ex.id, ex);
-  S.pickCb(ex.id);
+  const cb = S.pickCb; openExForm({ name }, id => cb(id));
+}
+
+// ---------- exercise library: add, edit, delete, starter list
+const STARTER = [
+  ['Barbell Bench Press', 'Chest', 'Barbell'], ['Incline Dumbbell Press', 'Chest', 'Dumbbell'], ['Dumbbell Fly', 'Chest', 'Dumbbell'], ['Push-up', 'Chest', 'Bodyweight'], ['Chest Dip', 'Chest', 'Bodyweight'], ['Pec Deck', 'Chest', 'Machine'],
+  ['Pull-up', 'Lats', 'Bodyweight'], ['Chin-up', 'Lats', 'Bodyweight'], ['Lat Pulldown', 'Lats', 'Cable'], ['Straight Arm Pulldown', 'Lats', 'Cable'],
+  ['Barbell Row', 'Middle Back', 'Barbell'], ['Seated Cable Row', 'Middle Back', 'Cable'], ['T-Bar Row', 'Middle Back', 'Barbell'], ['Chest Supported Row', 'Middle Back', 'Machine'], ['Face Pull', 'Shoulders', 'Cable'],
+  ['Barbell Shrug', 'Traps', 'Barbell'], ['Dumbbell Shrug', 'Traps', 'Dumbbell'], ['Back Extension', 'Lower Back', 'Bodyweight'], ['Good Morning', 'Lower Back', 'Barbell'],
+  ['Overhead Press', 'Shoulders', 'Barbell'], ['Dumbbell Shoulder Press', 'Shoulders', 'Dumbbell'], ['Lateral Raise', 'Shoulders', 'Dumbbell'], ['Cable Lateral Raise', 'Shoulders', 'Cable'], ['Rear Delt Fly', 'Shoulders', 'Dumbbell'], ['Arnold Press', 'Shoulders', 'Dumbbell'],
+  ['Barbell Curl', 'Biceps', 'Barbell'], ['Dumbbell Curl', 'Biceps', 'Dumbbell'], ['Hammer Curl', 'Biceps', 'Dumbbell'], ['Preacher Curl', 'Biceps', 'Barbell'], ['Incline Dumbbell Curl', 'Biceps', 'Dumbbell'],
+  ['Triceps Pushdown', 'Triceps', 'Cable'], ['Skull Crusher', 'Triceps', 'Barbell'], ['Overhead Triceps Extension', 'Triceps', 'Dumbbell'], ['Close Grip Bench Press', 'Triceps', 'Barbell'], ['Bench Dip', 'Triceps', 'Bodyweight'],
+  ['Wrist Curl', 'Forearms', 'Dumbbell'], ['Reverse Curl', 'Forearms', 'Barbell'], ['Farmer\'s Walk', 'Forearms', 'Dumbbell'],
+  ['Crunch', 'Abdominals', 'Bodyweight'], ['Hanging Leg Raise', 'Abdominals', 'Bodyweight'], ['Cable Crunch', 'Abdominals', 'Cable'], ['Ab Wheel Rollout', 'Abdominals', 'Other'], ['Russian Twist', 'Core', 'Bodyweight'],
+  ['Plank', 'Core', 'Bodyweight', 'time'], ['Side Plank', 'Core', 'Bodyweight', 'time'], ['Dead Hang', 'Forearms', 'Bodyweight', 'time'], ['Wall Sit', 'Quadriceps', 'Bodyweight', 'time'],
+  ['Back Squat', 'Quadriceps', 'Barbell'], ['Front Squat', 'Quadriceps', 'Barbell'], ['Leg Press', 'Quadriceps', 'Machine'], ['Leg Extension', 'Quadriceps', 'Machine'], ['Bulgarian Split Squat', 'Quadriceps', 'Dumbbell'], ['Walking Lunge', 'Quadriceps', 'Dumbbell'], ['Hack Squat', 'Quadriceps', 'Machine'], ['Goblet Squat', 'Quadriceps', 'Dumbbell'],
+  ['Romanian Deadlift', 'Hamstrings', 'Barbell'], ['Lying Leg Curl', 'Hamstrings', 'Machine'], ['Seated Leg Curl', 'Hamstrings', 'Machine'], ['Stiff Leg Deadlift', 'Hamstrings', 'Barbell'], ['Deadlift', 'Hamstrings', 'Barbell'], ['Nordic Curl', 'Hamstrings', 'Bodyweight'],
+  ['Hip Thrust', 'Glutes', 'Barbell'], ['Glute Bridge', 'Glutes', 'Bodyweight'], ['Cable Kickback', 'Glutes', 'Cable'], ['Step-up', 'Glutes', 'Dumbbell'],
+  ['Standing Calf Raise', 'Calves', 'Machine'], ['Seated Calf Raise', 'Calves', 'Machine'], ['Donkey Calf Raise', 'Calves', 'Machine'],
+];
+function openExForm(ex, cb) {
+  S.exForm = { id: ex?.id || null, cb };
+  const inUse = ex?.id && (S.byEx.has(ex.id) || S.programs.some(p => p.workouts.some(w => w.items.some(i => i.exerciseId === ex.id))));
+  modal(`<div class="title">${ex?.id ? 'Edit exercise' : 'New exercise'}</div>
+    <label class="field"><span>Name</span><input type="text" id="exf-name" value="${esc(ex?.name || '')}" placeholder="e.g. Incline Cable Fly"></label>
+    <label class="field"><span>Type</span><select id="exf-kind"><option value="reps" ${ex?.kind !== 'time' ? 'selected' : ''}>Weight and reps</option><option value="time" ${ex?.kind === 'time' ? 'selected' : ''}>Time (plank, hang)</option></select></label>
+    <label class="field"><span>Main muscle</span><select id="exf-muscle"><option value="">Choose muscle</option>${[...new Set([...MUSCLES, ex?.muscle].filter(Boolean))].map(m => `<option ${m === ex?.muscle ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+    <label class="field"><span>Equipment (optional)</span><input type="text" id="exf-eq" value="${esc(ex?.equipment || '')}" placeholder="Barbell, Dumbbell, Cable, Machine..."></label>
+    <label class="field"><span>Instructions (optional)</span><textarea id="exf-notes" rows="3" style="width:100%">${esc(ex?.notes || '')}</textarea></label>
+    <div class="row"><button class="btn primary grow" data-act="ex-save">Save</button><button class="btn" data-act="close">Cancel</button></div>
+    ${ex?.id ? (inUse ? '<p class="muted" style="margin:10px 0 0;font-size:.82rem">This exercise is used in your history or programs, so it cannot be deleted. You can still rename it.</p>' : '<button class="btn ghost" style="margin-top:10px;color:var(--danger)" data-act="ex-del">Delete this exercise</button>') : ''}`);
+  setTimeout(() => $('#exf-name')?.focus(), 50);
+}
+function openStarter() {
+  const have = new Set([...S.exercises.values()].map(e => e.name.trim().toLowerCase()));
+  const groups = new Map(); for (const s of STARTER) { if (have.has(s[0].toLowerCase())) continue; if (!groups.has(s[1])) groups.set(s[1], []); groups.get(s[1]).push(s); }
+  if (!groups.size) { toast('You already have all of the common exercises'); return; }
+  modal(`<div class="title">Common exercises</div><p class="muted" style="margin:0 0 8px">Tick the ones you want to add. Muscle and equipment are filled in. Exercises you already have are hidden.</p>
+    <div style="max-height:52vh;overflow:auto">${[...groups.entries()].map(([m, l]) => `<div class="pe-sec">${esc(m)}</div>${l.map(s => `<label class="field" style="display:flex;gap:10px;align-items:center;margin:4px 0"><input type="checkbox" class="stx" value="${STARTER.indexOf(s)}" style="width:auto"><span>${esc(s[0])} <span class="muted">${esc(s[2])}${s[3] ? ' · time' : ''}</span></span></label>`).join('')}`).join('')}</div>
+    <div class="row" style="margin-top:10px"><button class="btn primary grow" data-act="starter-add">Add selected</button><button class="btn" data-act="close">Cancel</button></div>`);
 }
 
 // ---------- backup
