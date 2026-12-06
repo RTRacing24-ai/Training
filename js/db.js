@@ -1,6 +1,6 @@
 // Tiny IndexedDB wrapper. Stores: exercises, programs, sessions (keyed by id) and meta (key/value).
 const DB = (() => {
-  const NAME = 'trainlog', VER = 2;
+  const NAME = 'trainlog', VER = 3;
   let dbp;
   function open() {
     if (dbp) return dbp;
@@ -8,7 +8,7 @@ const DB = (() => {
       const r = indexedDB.open(NAME, VER);
       r.onupgradeneeded = () => {
         const d = r.result;
-        ['exercises', 'programs', 'sessions', 'bodyweight'].forEach(s => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); });
+        ['exercises', 'programs', 'sessions', 'bodyweight', 'health'].forEach(s => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); });
         if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
       };
       r.onsuccess = () => res(r.result);

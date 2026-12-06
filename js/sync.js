@@ -2,7 +2,7 @@
 /* Sync through a PRIVATE GitHub repository. One JSON file holds all data.
    Each record has updatedAt; deletions are kept as tombstones; two devices merge by "newest wins". */
 const Sync = (() => {
-  const STORES = ['exercises', 'programs', 'sessions', 'bodyweight'];
+  const STORES = ['exercises', 'programs', 'sessions', 'bodyweight', 'health'];
   const FILE = 'trainlog-data.json';
   let cfg = null, running = false, pending = false, timer = null;
 
@@ -87,6 +87,44 @@ const Sync = (() => {
     if (!remote.data || sig(merged) !== sig(remote.data)) await push(merged, remote.sha);
     return changed;
   }
+  // ---- Apple Health inbox: an iPhone Shortcut drops small files into health/ in the private data repo; every device reads new ones.
+  const toInt = v => { const t = String(v ?? '').trim().replace(/\s/g, '').split(',')[0].replace(/\./g, ''); const n = parseInt(t, 10); return n > 0 ? n : undefined; };
+  const toNum = v => { const n = parseFloat(String(v ?? '').trim().replace(',', '.')); return n > 0 ? Math.round(n * 100) / 100 : undefined; };
+  function parseHealth(j, name) {
+    const m = name.match(/(\d{4})-(\d{2})-(\d{2})[-_T]?(\d{2})?(\d{2})?(\d{2})?/); if (!m && !(j && j.date)) return null;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(j && j.date)) ? j.date : `${m[1]}-${m[2]}-${m[3]}`;
+    const ts = m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 12), +(m[5] || 0), +(m[6] || 0)).getTime() : Date.now();
+    const f = { steps: toInt(j.steps), kcal: toInt(j.kcal), exMin: toInt(j.exMin), restHr: toInt(j.restHr), kg: toNum(j.kg) };
+    if (!Object.values(f).some(v => v !== undefined)) return null;
+    return { date, ts, f };
+  }
+  async function ingestInbox() {
+    const list = await gh(`/repos/${cfg.repo}/contents/health`);
+    if (list.status === 404) return false;
+    if (!list.ok) throw httpError(list, 'listing the health inbox');
+    const entries = (await list.json()).filter(e => e.type === 'file' && /\.json$/i.test(e.name));
+    const seen = new Set((await DB.getMeta('healthSeen')) || []);
+    const fresh = entries.filter(e => !seen.has(e.name)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 40);
+    if (!fresh.length) return false;
+    const have = new Map((await DB.all('health')).map(r => [r.id, r])), bw = new Set((await DB.all('bodyweight')).map(r => r.id));
+    const out = new Map(), newBw = [];
+    for (const e of fresh) {
+      const raw = await gh(`/repos/${cfg.repo}/contents/${e.path || 'health/' + e.name}`, { headers: { Accept: 'application/vnd.github.raw+json' } });
+      if (!raw.ok) throw httpError(raw, 'reading a health file');
+      let j = null; try { j = JSON.parse(await raw.text()); } catch { }
+      seen.add(e.name); const rec = j && parseHealth(j, e.name); if (!rec) continue;
+      const id = 'hd_' + rec.date, old = out.get(id) || have.get(id);
+      if (old && rec.ts < (old.updatedAt || 0)) continue;
+      const next = { ...(old || {}), id, date: rec.date, updatedAt: rec.ts };
+      for (const [k, v] of Object.entries(rec.f)) if (v !== undefined) next[k] = v;
+      out.set(id, next);
+      if (rec.f.kg && !bw.has('bw_' + rec.date)) { bw.add('bw_' + rec.date); newBw.push({ id: 'bw_' + rec.date, date: rec.date, kg: rec.f.kg, updatedAt: Date.now() }); }
+    }
+    if (out.size) await DB.putMany('health', [...out.values()]);
+    if (newBw.length) await DB.putMany('bodyweight', newBw);
+    await DB.setMeta('healthSeen', [...seen].slice(-4000));
+    return out.size > 0;
+  }
   const notify = () => { try { if (/^#\/settings/.test(location.hash)) route(); } catch { } };
 
   async function syncNow() {
@@ -96,7 +134,7 @@ const Sync = (() => {
     running = true; let changed = false; notify();
     try {
       for (let attempt = 0; ; attempt++) {
-        try { changed = await once(); break; } catch (e) { if (e.conflict && attempt < 3) continue; throw e; }
+        try { try { if (await ingestInbox()) changed = true; cfg.healthError = null; } catch (he) { cfg.healthError = he.message || String(he); } changed = (await once()) || changed; break; } catch (e) { if (e.conflict && attempt < 3) continue; throw e; }
       }
       cfg.lastSync = Date.now(); cfg.error = null;
     } catch (e) { cfg.error = e.conflict ? 'Another device saved at the same moment. Try again.' : (e.message || String(e)); }
@@ -126,5 +164,5 @@ const Sync = (() => {
   async function init() { cfg = (await DB.getMeta('sync')) || null; }
   const status = () => ({ connected: !!cfg, repo: cfg && cfg.repo, lastSync: cfg && cfg.lastSync, error: cfg && cfg.error, running });
   function maybeSync() { if (cfg && !running && (!cfg.lastSync || Date.now() - cfg.lastSync > 60000)) syncNow(); }
-  return { init, connect, disconnect, syncNow, schedule, status, maybeSync, merge, snapshot };
+  return { init, connect, disconnect, syncNow, schedule, status, maybeSync, merge, snapshot, healthError: () => cfg && cfg.healthError };
 })();

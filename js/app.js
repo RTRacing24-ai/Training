@@ -46,6 +46,7 @@ $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeM
 async function load() {
   const [ex, pr, se, bw] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions'), DB.all('bodyweight')]);
   S.bw = bw.sort((a, b) => a.date.localeCompare(b.date));
+  S.health = (await DB.all('health')).sort((a, b) => a.date.localeCompare(b.date));
   S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', countWarm: false, scheme: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, ...((await DB.getMeta('settings')) || {}) };
   if (S.settings.cBg && !S.settings.bgStops?.length) S.settings.bgStops = [S.settings.cBg]; delete S.settings.cBg;
   S.bgimg = (await DB.getMeta('bgimage')) || null;
@@ -359,6 +360,7 @@ views.settings = () => {
     <p class="muted">Last backup: ${S.lastExport ? new Date(S.lastExport).toLocaleString('en-GB') : 'never'}</p></div>
    ${appearanceCard()}
    ${syncCard()}
+   ${healthSetupCard()}
    <div class="card"><div class="title">Backup</div><p class="muted">Saves everything to one JSON file. Keep copies somewhere safe. Use the same file to move data between phone and PC.</p><button class="btn primary block" data-act="export">Export backup</button></div>
    <div class="card"><div class="title">Import</div><p class="muted"><b>Add missing</b> keeps what you have and adds anything new from the file. <b>Replace all</b> erases this device first.</p>
     <div class="row"><button class="btn grow" data-act="import" data-mode="merge">Add missing</button><button class="btn danger grow" data-act="import" data-mode="replace">Replace all</button></div></div>
@@ -420,7 +422,7 @@ function barChart(items, unit) {
     g += `<rect x="${bx.toFixed(1)}" y="${y(it.v).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${Math.max(0, h).toFixed(1)}" rx="2" fill="var(--accent)"><title>${it.label}: ${fmtVol(it.v)} ${unit}</title></rect>`;
     if (i % Math.ceil(items.length / 6) === 0) g += `<text x="${(bx + bw * 0.35).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${it.short}</text>`;
   });
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Bar chart of ${unit} per week" style="width:100%;height:auto;display:block">${g}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Bar chart of ${unit}" style="width:100%;height:auto;display:block">${g}</svg>`;
 }
 const mondayOf = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 function exercisePoints(id, metric) {
@@ -469,7 +471,7 @@ views.progress = () => {
   for (const s of S.sessions) { for (const p of sessionPRs(s)) { recent.push({ s, p }); } if (recent.length >= 40) break; }
   const recentShow = recent.slice(0, 12);
   const best = [...S.byEx.entries()].filter(([id, r]) => r.bestE1rm > 0).sort((a, b) => b[1].bestE1rm - a[1].bestE1rm).slice(0, 12);
-  return weekly + coachCard() + bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
+  return weekly + healthCard() + coachCard() + bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
     <div class="stat-row" style="margin-top:8px"><span class="stat">last 4 weeks <b>${sum(last4, 'n')}</b> sessions</span><span class="stat"><b>${(sum(last12, 'n') / 12).toFixed(1)}</b> sessions per week (12 wk avg)</span></div></div>
    ${muscleCard()}
    <h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
@@ -606,6 +608,10 @@ function coachText(weeks) {
   L.push('', '## Per week', 'Week starting | sessions | working sets | volume kg');
   const mon = mondayOf(now);
   for (let i = weeks - 1; i >= 0; i--) { const m = new Date(mon); m.setDate(m.getDate() - 7 * i); const w = weekStats(m); L.push(`${localIso(m).slice(0, 10)} | ${w.n} | ${w.sets} | ${fmtVol(w.vol)}`); }
+  const hh = (S.health || []).filter(h => D(h.date + 'T12:00:00') >= since);
+  if (hh.length) { const av = k => { const v = hh.map(x => x[k]).filter(x => x > 0); return v.length ? Math.round(v.reduce((p, q) => p + q, 0) / v.length) : 0; }; const hr = hh.filter(x => x.restHr);
+    L.push('', '## Daily activity (Apple Health)', `- Average steps per day: ${fmtVol(av('steps'))} (${hh.length} days with data)`); if (av('kcal')) L.push(`- Average active energy: ${av('kcal')} kcal/day`); if (av('exMin')) L.push(`- Average exercise: ${av('exMin')} min/day`);
+    if (hr.length) L.push(`- Resting heart rate: ${hr[0].restHr} bpm (${hr[0].date}) to ${hr[hr.length - 1].restHr} bpm (${hr[hr.length - 1].date})`); }
   const mu = new Map();
   for (const s of ss) for (const st of workSets(s)) if (st.reps > 0 || st.time > 0) { const m = S.exercises.get(st.exerciseId)?.muscle || 'No muscle set'; mu.set(m, (mu.get(m) || 0) + 1); }
   L.push('', '## Working sets per muscle (average per week over the period)');
@@ -1042,6 +1048,7 @@ document.addEventListener('click', async e => {
   else if (act === 'rest-add') { if (S.rest) { S.rest.end += +b.dataset.s * 1000; S.rest.fired = false; $('#rest').className = 'restbar'; tickRest(); } }
   else if (act === 'close') closeModal();
   else if (act === 'recap-done') closeModal();
+  else if (act === 'copy-text') { const t = b.dataset.t === 'json' ? HEALTH_JSON : (Sync.status().connected ? `https://api.github.com/repos/${Sync.status().repo}/contents/health/[Stamp].json` : 'https://api.github.com/repos/OWNER/REPO/contents/health/[Stamp].json'); try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('Could not copy. Select the text and copy it by hand.'); } }
   else if (act === 'ex-new') openExForm(null, id => { closeModal(); location.hash = '#/exercise/' + id; });
   else if (act === 'ex-starter') openStarter();
   else if (act === 'ex-edit') openExForm(S.exercises.get(b.dataset.id), () => { closeModal(); route(); });
@@ -1220,9 +1227,47 @@ function openStarter() {
     <div class="row" style="margin-top:10px"><button class="btn primary grow" data-act="starter-add">Add selected</button><button class="btn" data-act="close">Cancel</button></div>`);
 }
 
+// ---------- Apple Health (data arrives through an iPhone Shortcut and the private repo)
+const healthLast = n => (S.health || []).slice(-n);
+function healthCard() {
+  const hs = S.health || []; if (!hs.length) return '';
+  const byDate = new Map(hs.map(h => [h.date, h])), days = [];
+  for (let i = 29; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push(localIso(d).slice(0, 10)); }
+  const items = days.map(dt => ({ v: byDate.get(dt)?.steps || 0, label: fmtShort(dt + 'T12:00:00'), short: new Date(dt + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) }));
+  const avg = (arr, k) => { const v = arr.map(x => x[k]).filter(x => x > 0); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0; };
+  const l7 = hs.filter(h => h.date >= days[23]), l30 = hs.filter(h => h.date >= days[0]), lastHr = [...hs].reverse().find(h => h.restHr), latest = hs[hs.length - 1];
+  const st = (v, l) => `<div class="ws"><b>${v}</b><span>${l}</span></div>`;
+  return `<div class="card"><div class="title">Activity (Apple Health)</div><div class="muted" style="margin-bottom:6px">Steps per day, last 30 days. Latest data: ${fmtShort(latest.date + 'T12:00:00')}</div>${barChart(items, 'steps')}
+    <div class="wgrid">${latest.steps ? st(fmtVol(latest.steps), 'steps, latest day') : ''}${avg(l7, 'steps') ? st(fmtVol(avg(l7, 'steps')), 'avg steps, 7 days') : ''}${avg(l30, 'steps') ? st(fmtVol(avg(l30, 'steps')), 'avg steps, 30 days') : ''}${avg(l30, 'kcal') ? st(fmtVol(avg(l30, 'kcal')), 'avg active kcal') : ''}${avg(l30, 'exMin') ? st(avg(l30, 'exMin') + ' min', 'avg exercise') : ''}${lastHr ? st(lastHr.restHr + ' bpm', 'resting heart rate') : ''}</div></div>`;
+}
+const HEALTH_JSON = '{"date":"[Day]","steps":"[Steps]","kcal":"[Kcal]","exMin":"[ExMin]","kg":"[Kg]","restHr":"[RestHr]"}';
+function healthSetupCard() {
+  const st = Sync.status(), hs = S.health || [], last = hs[hs.length - 1];
+  const url = st.connected ? `https://api.github.com/repos/${st.repo}/contents/health/[Stamp].json` : 'https://api.github.com/repos/OWNER/REPO/contents/health/[Stamp].json';
+  const err = Sync.healthError?.();
+  return `<div class="card"><div class="title">Apple Health (iPhone Shortcut)</div>
+    <p class="muted">An iPhone Shortcut sends your steps, active energy, exercise minutes, weight and resting heart rate to your private repository once a day. TrainLog picks them up when it syncs. ${st.connected ? '' : '<b>Connect sync first (card above), the shortcut uses the same private repository.</b>'}</p>
+    <p class="muted">${hs.length ? `Received so far: <b>${hs.length}</b> days, latest <b>${esc(last.date)}</b>${last.steps ? ', ' + fmtVol(last.steps) + ' steps' : ''}.` : 'Nothing received yet.'}</p>
+    ${err ? `<div class="banner" style="margin-bottom:10px">${esc(err)}</div>` : ''}
+    <div class="row" style="flex-wrap:wrap"><button class="btn grow" data-act="sync-now" ${st.connected ? '' : 'disabled'}>Check for new data</button></div>
+    <details style="margin-top:10px"><summary>How to set it up (about 10 minutes)</summary>
+    <ol class="steps" style="padding-left:18px;margin:8px 0">
+      <li>Open the <b>Shortcuts</b> app on your iPhone, tap <b>+</b> and name it <b>Send to TrainLog</b>.</li>
+      <li>Add <b>Find Health Samples</b>: Type <b>Steps</b>, filter <b>Start Date is Today</b>. Then add <b>Calculate Statistics</b> set to <b>Sum</b>. Tap and hold its result, rename it to <b>Steps</b>. Start with steps only, you can add more later.</li>
+      <li>Optional, same way: <b>Active Energy</b> (Sum, name <b>Kcal</b>), <b>Exercise Minutes</b> (Sum, name <b>ExMin</b>), <b>Weight</b> and <b>Resting Heart Rate</b> (sort by Start Date, latest first, limit 1, then Calculate Statistics Average, names <b>Kg</b> and <b>RestHr</b>).</li>
+      <li>Add <b>Format Date</b> on Current Date, custom format <code>yyyy-MM-dd</code>, rename the result <b>Day</b>. Add another with <code>yyyy-MM-dd-HHmmss</code>, rename it <b>Stamp</b>.</li>
+      <li>Add a <b>Text</b> action with the line below. Replace each <code>[Name]</code> with the variable of that name (tap the word, choose Variables), keep the quotes, and delete the lines you don't use.<br><code class="cp">${esc(HEALTH_JSON)}</code> <button class="btn small" data-act="copy-text" data-t="json">Copy</button></li>
+      <li>Add <b>Base64 Encode</b> (Encode) on that Text, with <b>Line Breaks: None</b>.</li>
+      <li>Add <b>Get Contents of URL</b>. URL: <code class="cp">${esc(url)}</code> <button class="btn small" data-act="copy-text" data-t="url">Copy</button> (insert <b>Stamp</b> where it says [Stamp]). Tap <b>Show More</b>: Method <b>PUT</b>. Headers: <code>Authorization</code> = <code>Bearer YOUR_TOKEN</code>, <code>Accept</code> = <code>application/vnd.github+json</code>. Request Body <b>JSON</b> with two Text fields: <code>message</code> = <code>health</code> and <code>content</code> = the Base64 result.</li>
+      <li>Run it once (allow access to Health when asked). Then open TrainLog, tap <b>Check for new data</b> above. The latest day should appear here and on the Progress tab.</li>
+      <li>Make it automatic: Shortcuts, <b>Automation</b>, <b>+</b>, <b>Time of Day</b> (for example 22:00, daily), action <b>Run Shortcut</b> = Send to TrainLog, and choose <b>Run Immediately</b>.</li>
+    </ol>
+    <p class="muted" style="font-size:.84rem">YOUR_TOKEN is the same GitHub token you use for sync. It will sit inside the shortcut, so never share the shortcut. Run it once a day, not every hour. Wording in the Shortcuts app can differ a little between iOS versions.</p></details></div>`;
+}
+
 // ---------- backup
 async function exportData() {
-  const data = { app: 'trainlog', version: 1, exportedAt: new Date().toISOString(), exercises: [...S.exercises.values()], programs: S.programs, sessions: S.sessions, bodyweight: S.bw };
+  const data = { app: 'trainlog', version: 1, exportedAt: new Date().toISOString(), exercises: [...S.exercises.values()], programs: S.programs, sessions: S.sessions, bodyweight: S.bw, health: S.health || [] };
   const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `trainlog-backup-${localIso().slice(0, 10)}.json`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -1250,6 +1295,7 @@ function importData(mode) {
       const nb = add('bodyweight', d.bodyweight || []);
       [ne, np, ns, nb].forEach(a => a.forEach(r => { r.updatedAt = now + 1; }));
       await DB.putMany('exercises', ne); await DB.putMany('programs', np); await DB.putMany('sessions', ns); await DB.putMany('bodyweight', nb);
+      if (Array.isArray(d.health)) { const hv = new Set(mode === 'replace' ? [] : (await DB.all('health')).map(x => x.id)); const nh = d.health.filter(x => x.id && !hv.has(x.id)); nh.forEach(r => { r.updatedAt = now + 1; }); await DB.putMany('health', nh); }
       await load(); route(); Sync.schedule();
       toast(`Imported ${ns.length} sessions, ${np.length} programs, ${ne.length} exercises${nb.length ? ', ' + nb.length + ' weight entries' : ''}`);
     } catch (err) { modal(`<div class="title">Import failed</div><p class="muted">${esc(err.message)}</p><button class="btn" data-act="close">OK</button>`); }
