@@ -44,7 +44,7 @@ const Sync = (() => {
     for (const k of Object.keys(tomb)) if (tomb[k] < cutoff) delete tomb[k];
     return out;
   }
-  const sig = d => STORES.map(s => s + ':' + [...d[s]].map(r => r.id + '@' + (r.updatedAt || 0)).sort().join(',')).join('|') +
+  const sig = d => STORES.map(s => s + ':' + [...(d[s] || [])].map(r => r.id + '@' + (r.updatedAt || 0)).sort().join(',')).join('|') +
     '|T:' + Object.entries(d.tombstones || {}).sort().map(([k, v]) => k + '@' + v).join(',');
 
   async function applyLocal(local, merged) {
