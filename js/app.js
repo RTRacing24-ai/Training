@@ -944,8 +944,10 @@ function route() {
   $('#title').textContent = titles[name] || 'TrainLog';
   $('#topaction').innerHTML = (name === 'session' || name === 'exercise' || name === 'program') ? `<button class="btn" data-act="back">Back</button>` : name === 'programs' ? `<button class="btn" data-act="new-prog">+ New</button>` : (name === 'workout' && S.active) ? `<span class="clock" id="clock" title="Total workout time">0:00</span>` : '';
   const key = name || 'home';
+  const same = route.last === location.hash, y = window.scrollY;
+  route.last = location.hash;
   view.innerHTML = (views[key] || views.home)(arg);
-  window.scrollTo(0, 0);
+  window.scrollTo(0, same ? y : 0);
   if (name === 'workout') tickElapsed();
   updateWakeLock(name === 'workout' && !!S.active);
 }
