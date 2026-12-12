@@ -248,7 +248,7 @@ views.home = () => {
   return out.join('');
 };
 const sessionRow = s => `<a class="card tap" href="#/session/${s.id}" style="text-decoration:none;color:inherit"><div class="row"><div class="grow"><div class="title">${esc(s.workoutName)}</div>
-  <div class="muted">${fmtDate(s.date)} · ${esc(s.programName)}</div></div><div class="muted mono" style="text-align:right">${workSets(s).length} sets<br>${fmtVol(volOf(workSets(s)))} kg</div></div></a>`;
+  <div class="muted">${fmtDate(s.date)} · ${esc(s.programName)}</div></div><div class="muted mono" style="text-align:right">${workSets(s).length} sets<br>${fmtVol(volOf(workSets(s)))} kg${s.durationMin ? '<br>⏱ ' + hm(s.durationMin) : ''}</div></div></a>`;
 
 views.history = () => {
   const q = (S.ui?.hq || '').toLowerCase();
