@@ -47,7 +47,7 @@ async function load() {
   const [ex, pr, se, bw] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions'), DB.all('bodyweight')]);
   S.bw = bw.sort((a, b) => a.date.localeCompare(b.date));
   S.health = (await DB.all('health')).sort((a, b) => a.date.localeCompare(b.date));
-  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', countWarm: false, scheme: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, glass: 0, glassBlur: 16, ...((await DB.getMeta('settings')) || {}) };
+  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', countWarm: false, scheme: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, glass: 0, glassBlur: 16, liveWp: false, ...((await DB.getMeta('settings')) || {}) };
   if (S.settings.cBg && !S.settings.bgStops?.length) S.settings.bgStops = [S.settings.cBg]; delete S.settings.cBg;
   S.bgimg = (await DB.getMeta('bgimage')) || null;
   S.exercises = new Map(ex.map(e => [e.id, e]));
@@ -879,6 +879,24 @@ function applyTheme() {
   const hero = getComputedStyle(r).getPropertyValue('--hero1').trim(), m = document.querySelector('meta[name=theme-color]');
   if (m && hero) m.setAttribute('content', hero);
 }
+const WP = 'http://127.0.0.1:8765';
+async function pollWallpaper(force) {
+  if (!S.settings.liveWp) return;
+  try {
+    const inf = await (await fetch(WP + '/info', { cache: 'no-store' })).json();
+    if (!inf.ok) throw new Error('No wallpaper found');
+    if (force || inf.sig !== S.wpSig || !S.livewp) {
+      const blob = await (await fetch(WP + '/wallpaper', { cache: 'no-store' })).blob();
+      const old = S.livewp; S.livewp = URL.createObjectURL(blob); S.wpSig = inf.sig; if (old) URL.revokeObjectURL(old);
+      applyBgImage();
+    }
+    S.wpStatus = 'ok';
+  } catch (e) { S.wpStatus = 'off'; }
+  const el = document.getElementById('wp-status'); if (el) el.textContent = wpStatusText();
+}
+const wpStatusText = () => !S.settings.liveWp ? 'Off' : S.wpStatus === 'ok' ? 'Connected. Following your PC wallpaper.' : S.wpStatus === 'off' ? 'Helper not found. Start it on this computer (see below).' : 'Connecting…';
+setInterval(() => { if (document.visibilityState === 'visible') pollWallpaper(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollWallpaper(); });
 function applyGlass() {
   const r = document.documentElement, g = Math.max(0, Math.min(90, +S.settings.glass || 0)), bl = Math.max(0, Math.min(30, S.settings.glassBlur ?? 16));
   r.classList.toggle('glass', g > 0); r.style.setProperty('--gp', (100 - g) + '%'); r.style.setProperty('--gb', bl + 'px');
@@ -886,14 +904,15 @@ function applyGlass() {
 function applyBgImage() {
   const el = document.getElementById('bgimg'); if (!el) return;
   const cs = { bgs: S.settings.bgStops, ang: S.settings.bgAng }, fill = window.tlFill ? window.tlFill(cs) : '', layers = [];
-  if (S.bgimg) {
+  const img = (S.settings.liveWp && S.livewp) || S.bgimg;
+  if (img) {
     const bg = (getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#ffffff'), n = parseInt(bg.slice(1), 16) || 0xffffff;
     const al = Math.max(0, Math.min(90, S.settings.bgDim ?? 35)) / 100, col = `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${al})`;
-    layers.push(`linear-gradient(${col},${col})`, `url("${S.bgimg}")`);
+    layers.push(`linear-gradient(${col},${col})`, `url("${img}")`);
   }
   if (fill) layers.push(fill);
   el.style.backgroundImage = layers.join(',');
-  el.style.backgroundSize = S.bgimg ? 'auto, cover' + (fill ? ', auto' : '') : 'auto';
+  el.style.backgroundSize = img ? 'auto, cover' + (fill ? ', auto' : '') : 'auto';
 }
 let setSaveT; const saveSettingsSoon = () => { clearTimeout(setSaveT); setSaveT = setTimeout(() => DB.setMeta('settings', S.settings), 250); };
 function shrinkImage(file) {
@@ -934,6 +953,8 @@ function appearanceCard() {
     ${row('cc-bar', 'Top bar', 'cBar', '--hero1')}${row('cc-tab', 'Bottom bar', 'cTab', '--surface')}
     <div class="cc-row"><span>Background image</span><label class="btn small">${S.bgimg ? 'Change' : 'Choose'}<input type="file" id="cc-img" accept="image/*" hidden></label><button class="btn small ghost" data-act="cc-img-rm" ${S.bgimg ? '' : 'disabled'}>Remove</button></div>
     ${S.bgimg ? `<div class="cc-row"><span>Fade over image</span><input type="range" id="cc-dim" min="0" max="90" step="5" value="${S.settings.bgDim ?? 35}"><b id="cc-dim-v">${S.settings.bgDim ?? 35}%</b></div>` : ''}
+    <div class="cc-row"><span>Live PC wallpaper</span><button class="btn small ${S.settings.liveWp ? 'primary' : ''}" data-act="live-wp">${S.settings.liveWp ? 'On' : 'Off'}</button></div>
+    <p class="muted" style="margin:2px 0 8px;font-size:.82rem"><span id="wp-status">${wpStatusText()}</span> Windows PC only. Needs the small helper <code class="cp">tools/wallpaper_server.py</code> running (double-click <code class="cp">start_wallpaper_helper.bat</code>). It follows the wallpaper when it changes, and nothing leaves your computer.</p>
     <div class="cc-row"><span>Glass transparency</span><input type="range" id="cc-glass" min="0" max="90" step="5" value="${S.settings.glass || 0}"><b id="cc-glass-v">${S.settings.glass || 0}%</b></div>
     <div class="cc-row"><span>Glass blur</span><input type="range" id="cc-blur" min="0" max="30" step="2" value="${S.settings.glassBlur ?? 16}"><b id="cc-blur-v">${S.settings.glassBlur ?? 16} px</b></div>
     <p class="muted" style="margin:6px 0 0;font-size:.82rem">Glass makes cards and bars see-through. 0% = solid. Looks best with a background image.</p>
@@ -1171,6 +1192,7 @@ document.addEventListener('click', async e => {
   else if (act === 'bg-rm') { const st = [...S.settings.bgStops]; st.splice(i, 1); S.settings = { ...S.settings, bgStops: st, scheme: 'custom' }; await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
   else if (act === 'bg-clear') { S.settings = { ...S.settings, bgStops: [], scheme: 'custom' }; await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
   else if (act === 'cc-reset') { const k = b.dataset.k; S.settings = { ...S.settings, ...(k === 'all' ? { scheme: 'mint', accent: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, glass: 0, glassBlur: 16 } : { [k]: null, scheme: 'custom' }) }; if (k === 'all') { S.bgimg = null; await DB.delMeta('bgimage'); } await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
+  else if (act === 'live-wp') { S.settings = { ...S.settings, liveWp: !S.settings.liveWp }; if (!S.settings.liveWp) { if (S.livewp) URL.revokeObjectURL(S.livewp); S.livewp = null; S.wpSig = null; } S.wpStatus = null; await DB.setMeta('settings', S.settings); applyBgImage(); routeKeep(); pollWallpaper(true); }
   else if (act === 'cc-img-rm') { S.bgimg = null; await DB.delMeta('bgimage'); applyTheme(); routeKeep(); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
@@ -1317,7 +1339,7 @@ function importData(mode) {
 (async function init() {
   try { await load(); } catch (e) { view.innerHTML = `<div class="card">Could not open local storage: ${esc(e.message)}. Private browsing may block it.</div>`; return; }
   await Sync.init();
-  applyTheme();
+  applyTheme(); pollWallpaper(true);
   if (!location.hash) location.hash = '#/';
   route();
   Sync.syncNow();
