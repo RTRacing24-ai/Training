@@ -883,13 +883,12 @@ const WP = 'http://127.0.0.1:8765';
 async function pollWallpaper(force) {
   if (!S.settings.liveWp) return;
   try {
-    const inf = await (await fetch(WP + '/info', { cache: 'no-store' })).json();
-    if (!inf.ok) throw new Error('No wallpaper found');
-    if (force || inf.sig !== S.wpSig || !S.livewp) {
-      const blob = await (await fetch(WP + '/wallpaper', { cache: 'no-store' })).blob();
-      const old = S.livewp; S.livewp = URL.createObjectURL(blob); S.wpSig = inf.sig; if (old) URL.revokeObjectURL(old);
+    const r = await fetch(WP + '/desktop', { cache: 'no-store', headers: { 'X-App': '1', 'X-Have': force ? '' : (S.wpSig || '') } });
+    if (r.status === 200) {
+      const blob = await r.blob(), old = S.livewp;
+      S.livewp = URL.createObjectURL(blob); S.wpSig = r.headers.get('X-Sig') || ''; if (old) URL.revokeObjectURL(old);
       applyBgImage();
-    }
+    } else if (r.status !== 204) throw new Error('no wallpaper');
     S.wpStatus = 'ok';
   } catch (e) { S.wpStatus = 'off'; }
   const el = document.getElementById('wp-status'); if (el) el.textContent = wpStatusText();
@@ -897,9 +896,13 @@ async function pollWallpaper(force) {
 const wpStatusText = () => !S.settings.liveWp ? 'Off' : S.wpStatus === 'ok' ? 'Connected. Following your PC wallpaper.' : S.wpStatus === 'off' ? 'Helper not found. Start it on this computer (see below).' : 'Connecting…';
 setInterval(() => { if (document.visibilityState === 'visible') pollWallpaper(); }, 20000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollWallpaper(); });
+window.addEventListener('focus', () => pollWallpaper());
 function applyGlass() {
-  const r = document.documentElement, g = Math.max(0, Math.min(90, +S.settings.glass || 0)), bl = Math.max(0, Math.min(30, S.settings.glassBlur ?? 16));
-  r.classList.toggle('glass', g > 0); r.style.setProperty('--gp', (100 - g) + '%'); r.style.setProperty('--gb', bl + 'px');
+  const r = document.documentElement, g = Math.max(0, Math.min(100, +S.settings.glass || 0));
+  const k = Math.max(0, g / 50 - 1), a = g <= 50 ? 1 - .55 * g / 50 : .45 - .30 * k, blur = 20 * (1 - k);
+  r.classList.toggle('glass', g > 0);
+  const st = r.style; st.setProperty('--gp', (a * 100).toFixed(1) + '%'); st.setProperty('--gb', blur.toFixed(1) + 'px'); st.setProperty('--gk', k.toFixed(3));
+  st.setProperty('--gbar', (Math.max(a, .35) * 100).toFixed(1) + '%'); st.setProperty('--gbb', Math.max(blur, 8).toFixed(1) + 'px'); st.setProperty('--gs', (Math.max(a, .78) * 100).toFixed(1) + '%'); st.setProperty('--gbs', Math.max(blur, 12).toFixed(1) + 'px');
 }
 function applyBgImage() {
   const el = document.getElementById('bgimg'); if (!el) return;
@@ -928,7 +931,7 @@ document.addEventListener('input', e => {
   if (map[t.id]) { S.settings = { ...S.settings, [map[t.id]]: t.value, scheme: 'custom' }; applyTheme(); saveSettingsSoon(); }
   else if (t.dataset.stop !== undefined) { const st = [...S.settings.bgStops]; st[+t.dataset.stop] = t.value; S.settings = { ...S.settings, bgStops: st, scheme: 'custom' }; applyTheme(); const sp = $('#cc-strip'); if (sp) sp.style.background = window.tlFill({ bgs: st, ang: S.settings.bgAng }); saveSettingsSoon(); }
   else if (t.id === 'cc-ang') { S.settings = { ...S.settings, bgAng: +t.value, scheme: 'custom' }; applyTheme(); const sp = $('#cc-strip'), o = $('#cc-ang-v'); if (sp) sp.style.background = window.tlFill({ bgs: S.settings.bgStops, ang: +t.value }); if (o) o.textContent = t.value + '°'; saveSettingsSoon(); }
-  else if (t.id === 'cc-glass' || t.id === 'cc-blur') { const k = t.id === 'cc-glass' ? 'glass' : 'glassBlur'; S.settings = { ...S.settings, [k]: +t.value }; applyGlass(); const o = $(t.id === 'cc-glass' ? '#cc-glass-v' : '#cc-blur-v'); if (o) o.textContent = t.value + (k === 'glass' ? '%' : ' px'); saveSettingsSoon(); }
+  else if (t.id === 'cc-glass') { S.settings = { ...S.settings, glass: +t.value }; applyGlass(); const o = $('#cc-glass-v'); if (o) o.textContent = t.value + '%'; saveSettingsSoon(); }
   else if (t.id === 'cc-dim') { S.settings = { ...S.settings, bgDim: +t.value }; applyBgImage(); const o = $('#cc-dim-v'); if (o) o.textContent = t.value + '%'; saveSettingsSoon(); }
 });
 document.addEventListener('change', async e => {
@@ -955,9 +958,8 @@ function appearanceCard() {
     ${S.bgimg ? `<div class="cc-row"><span>Fade over image</span><input type="range" id="cc-dim" min="0" max="90" step="5" value="${S.settings.bgDim ?? 35}"><b id="cc-dim-v">${S.settings.bgDim ?? 35}%</b></div>` : ''}
     <div class="cc-row"><span>Live PC wallpaper</span><button class="btn small ${S.settings.liveWp ? 'primary' : ''}" data-act="live-wp">${S.settings.liveWp ? 'On' : 'Off'}</button></div>
     <p class="muted" style="margin:2px 0 8px;font-size:.82rem"><span id="wp-status">${wpStatusText()}</span> Windows PC only. Needs the small helper <code class="cp">tools/wallpaper_server.py</code> running (double-click <code class="cp">start_wallpaper_helper.bat</code>). It follows the wallpaper when it changes, and nothing leaves your computer.</p>
-    <div class="cc-row"><span>Glass transparency</span><input type="range" id="cc-glass" min="0" max="90" step="5" value="${S.settings.glass || 0}"><b id="cc-glass-v">${S.settings.glass || 0}%</b></div>
-    <div class="cc-row"><span>Glass blur</span><input type="range" id="cc-blur" min="0" max="30" step="2" value="${S.settings.glassBlur ?? 16}"><b id="cc-blur-v">${S.settings.glassBlur ?? 16} px</b></div>
-    <p class="muted" style="margin:6px 0 0;font-size:.82rem">Glass makes cards and bars see-through. 0% = solid. Looks best with a background image.</p>
+    <div class="cc-row"><span>Glass transparency</span><input type="range" id="cc-glass" min="0" max="100" step="5" value="${S.settings.glass || 0}"><b id="cc-glass-v">${S.settings.glass || 0}%</b></div>
+    <p class="muted" style="margin:6px 0 0;font-size:.82rem">0 = solid, 50 = frosted glass, 100 = clear glass (no blur). Looks best with a background image.</p>
     <p class="muted" style="margin:10px 0 0;font-size:.82rem">Colours and image are saved on this device only. The image is not part of the backup or sync.</p>
     <button class="btn small ghost" style="margin-top:8px" data-act="cc-reset" data-k="all">Reset to Mint</button></div>`;
 }

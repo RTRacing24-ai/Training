@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
 """TrainLog live wallpaper helper (Windows).
 
-Serves your CURRENT desktop wallpaper on this computer only (127.0.0.1), so the
-TrainLog web app can show it as its background and follow it when it changes.
-Nothing leaves your computer. Stop it with Ctrl+C (or end pythonw in Task Manager).
+Hands out your CURRENT desktop wallpaper to the TrainLog app, on this computer only.
+Read-only: it never changes any file. Stop it with Ctrl+C (or end pythonw in Task Manager).
 
-Usage:  python wallpaper_server.py            (port 8765)
-        python wallpaper_server.py 8765 C:\\path\\to\\test.jpg   (fixed file, for testing)
+Safety: listens on 127.0.0.1 only, accepts only Host localhost/127.0.0.1, requires the
+header X-App: 1, and only lets the TrainLog site (and localhost for testing) read the answer.
+
+Usage:  python wallpaper_server.py                       (port 8765)
+        python wallpaper_server.py 8765 C:\\test.jpg        (fixed file, for testing)
 """
-import os, sys, json
+import os, sys, glob
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
 FIXED = sys.argv[2] if len(sys.argv) > 2 else None
+SITE = 'https://rtracing24-ai.github.io'
 
 
 def wallpaper_path():
     if FIXED:
         return FIXED
+    th = os.path.join(os.environ.get('APPDATA', ''), 'Microsoft', 'Windows', 'Themes')
+    # several screens: TranscodedWallpaper plus Transcoded_000, _001 ... -> newest wins
+    files = [f for f in glob.glob(os.path.join(th, 'Transcoded*')) if os.path.isfile(f)]
+    if files:
+        return max(files, key=os.path.getmtime)
     try:
         import ctypes
         buf = ctypes.create_unicode_buffer(520)
@@ -26,53 +35,67 @@ def wallpaper_path():
             return buf.value
     except Exception:
         pass
-    alt = os.path.join(os.environ.get('APPDATA', ''), 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper')
-    return alt if os.path.isfile(alt) else None
+    return None
 
 
 def kind(head):
-    if head.startswith(b'\xff\xd8'): return 'image/jpeg'
     if head.startswith(b'\x89PNG'): return 'image/png'
     if head.startswith(b'BM'): return 'image/bmp'
     if head[:4] == b'RIFF' and head[8:12] == b'WEBP': return 'image/webp'
-    return 'image/jpeg'  # TranscodedWallpaper is a JPEG without extension
+    return 'image/jpeg'  # TranscodedWallpaper is a JPEG without a file ending
+
+
+def origin_ok(o):
+    if not o: return True
+    if o == SITE: return True
+    h = urlparse(o).hostname
+    return h in ('localhost', '127.0.0.1')
 
 
 class H(BaseHTTPRequestHandler):
+    def _host_ok(self):
+        return (self.headers.get('Host') or '').split(':')[0] in ('localhost', '127.0.0.1')
+
     def _cors(self):
-        self.send_header('Access-Control-Allow-Origin', '*')
+        o = self.headers.get('Origin')
+        if o and origin_ok(o):
+            self.send_header('Access-Control-Allow-Origin', o)
+            self.send_header('Vary', 'Origin')
         self.send_header('Access-Control-Allow-Private-Network', 'true')
         self.send_header('Access-Control-Allow-Methods', 'GET, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', '*')
+        self.send_header('Access-Control-Allow-Headers', 'X-App, X-Have')
+        self.send_header('Access-Control-Expose-Headers', 'X-Sig')
         self.send_header('Cache-Control', 'no-store')
 
+    def _end(self, code):
+        self.send_response(code); self._cors(); self.send_header('Content-Length', '0'); self.end_headers()
+
     def do_OPTIONS(self):
-        self.send_response(204); self._cors(); self.end_headers()
+        if not self._host_ok() or not origin_ok(self.headers.get('Origin')): return self._end(403)
+        self._end(204)
 
     def do_GET(self):
+        if not self._host_ok() or not origin_ok(self.headers.get('Origin')) or self.headers.get('X-App') != '1':
+            return self._end(403)
+        if not self.path.startswith('/desktop'): return self._end(404)
         p = wallpaper_path()
-        if self.path.startswith('/info'):
-            body = b'{"ok":false}'
-            if p:
-                st = os.stat(p)
-                body = json.dumps({'ok': True, 'sig': f'{p}|{st.st_mtime_ns}|{st.st_size}'}).encode()
-            self.send_response(200); self._cors(); self.send_header('Content-Type', 'application/json')
-            self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return
-        if self.path.startswith('/wallpaper') and p:
-            try:
-                with open(p, 'rb') as f: data = f.read()
-            except OSError:
-                data = None
-            if data:
-                self.send_response(200); self._cors(); self.send_header('Content-Type', kind(data[:16]))
-                self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data); return
-        self.send_response(404); self._cors(); self.end_headers()
+        if not p: return self._end(404)
+        try:
+            st = os.stat(p)
+            sig = f'{st.st_mtime_ns}-{st.st_size}'
+            if self.headers.get('X-Have') == sig: return self._end(204)  # nothing new
+            with open(p, 'rb') as f: data = f.read()
+        except OSError:
+            return self._end(404)
+        self.send_response(200); self._cors(); self.send_header('X-Sig', sig)
+        self.send_header('Content-Type', kind(data[:16])); self.send_header('Content-Length', str(len(data)))
+        self.end_headers(); self.wfile.write(data)
 
     def log_message(self, *a):
         pass
 
 
 if __name__ == '__main__':
-    print(f'TrainLog wallpaper helper running on http://127.0.0.1:{PORT}  (wallpaper: {wallpaper_path()})')
+    print(f'TrainLog wallpaper helper on http://127.0.0.1:{PORT}  (wallpaper: {wallpaper_path()})')
     print('Leave this window open. Press Ctrl+C to stop.')
     ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
