@@ -47,7 +47,7 @@ async function load() {
   const [ex, pr, se, bw] = await Promise.all([DB.all('exercises'), DB.all('programs'), DB.all('sessions'), DB.all('bodyweight')]);
   S.bw = bw.sort((a, b) => a.date.localeCompare(b.date));
   S.health = (await DB.all('health')).sort((a, b) => a.date.localeCompare(b.date));
-  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', countWarm: false, scheme: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, ...((await DB.getMeta('settings')) || {}) };
+  S.settings = { rest: 90, sound: true, vibrate: true, step: 2.5, theme: 'auto', accent: 'mint', countWarm: false, scheme: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, glass: 0, glassBlur: 16, ...((await DB.getMeta('settings')) || {}) };
   if (S.settings.cBg && !S.settings.bgStops?.length) S.settings.bgStops = [S.settings.cBg]; delete S.settings.cBg;
   S.bgimg = (await DB.getMeta('bgimage')) || null;
   S.exercises = new Map(ex.map(e => [e.id, e]));
@@ -875,9 +875,13 @@ function applyTheme() {
   const cs = { theme: t, accent: a, bgs: S.settings.bgStops, ang: S.settings.bgAng, bar: S.settings.cBar, tab: S.settings.cTab, acc: S.settings.cAcc };
   try { localStorage.setItem('trainlog-theme', JSON.stringify(cs)); } catch { }
   try { window.tlColors?.(cs); } catch { }
-  applyBgImage();
+  applyBgImage(); applyGlass();
   const hero = getComputedStyle(r).getPropertyValue('--hero1').trim(), m = document.querySelector('meta[name=theme-color]');
   if (m && hero) m.setAttribute('content', hero);
+}
+function applyGlass() {
+  const r = document.documentElement, g = Math.max(0, Math.min(90, +S.settings.glass || 0)), bl = Math.max(0, Math.min(30, S.settings.glassBlur ?? 16));
+  r.classList.toggle('glass', g > 0); r.style.setProperty('--gp', (100 - g) + '%'); r.style.setProperty('--gb', bl + 'px');
 }
 function applyBgImage() {
   const el = document.getElementById('bgimg'); if (!el) return;
@@ -905,6 +909,7 @@ document.addEventListener('input', e => {
   if (map[t.id]) { S.settings = { ...S.settings, [map[t.id]]: t.value, scheme: 'custom' }; applyTheme(); saveSettingsSoon(); }
   else if (t.dataset.stop !== undefined) { const st = [...S.settings.bgStops]; st[+t.dataset.stop] = t.value; S.settings = { ...S.settings, bgStops: st, scheme: 'custom' }; applyTheme(); const sp = $('#cc-strip'); if (sp) sp.style.background = window.tlFill({ bgs: st, ang: S.settings.bgAng }); saveSettingsSoon(); }
   else if (t.id === 'cc-ang') { S.settings = { ...S.settings, bgAng: +t.value, scheme: 'custom' }; applyTheme(); const sp = $('#cc-strip'), o = $('#cc-ang-v'); if (sp) sp.style.background = window.tlFill({ bgs: S.settings.bgStops, ang: +t.value }); if (o) o.textContent = t.value + '°'; saveSettingsSoon(); }
+  else if (t.id === 'cc-glass' || t.id === 'cc-blur') { const k = t.id === 'cc-glass' ? 'glass' : 'glassBlur'; S.settings = { ...S.settings, [k]: +t.value }; applyGlass(); const o = $(t.id === 'cc-glass' ? '#cc-glass-v' : '#cc-blur-v'); if (o) o.textContent = t.value + (k === 'glass' ? '%' : ' px'); saveSettingsSoon(); }
   else if (t.id === 'cc-dim') { S.settings = { ...S.settings, bgDim: +t.value }; applyBgImage(); const o = $('#cc-dim-v'); if (o) o.textContent = t.value + '%'; saveSettingsSoon(); }
 });
 document.addEventListener('change', async e => {
@@ -929,6 +934,9 @@ function appearanceCard() {
     ${row('cc-bar', 'Top bar', 'cBar', '--hero1')}${row('cc-tab', 'Bottom bar', 'cTab', '--surface')}
     <div class="cc-row"><span>Background image</span><label class="btn small">${S.bgimg ? 'Change' : 'Choose'}<input type="file" id="cc-img" accept="image/*" hidden></label><button class="btn small ghost" data-act="cc-img-rm" ${S.bgimg ? '' : 'disabled'}>Remove</button></div>
     ${S.bgimg ? `<div class="cc-row"><span>Fade over image</span><input type="range" id="cc-dim" min="0" max="90" step="5" value="${S.settings.bgDim ?? 35}"><b id="cc-dim-v">${S.settings.bgDim ?? 35}%</b></div>` : ''}
+    <div class="cc-row"><span>Glass transparency</span><input type="range" id="cc-glass" min="0" max="90" step="5" value="${S.settings.glass || 0}"><b id="cc-glass-v">${S.settings.glass || 0}%</b></div>
+    <div class="cc-row"><span>Glass blur</span><input type="range" id="cc-blur" min="0" max="30" step="2" value="${S.settings.glassBlur ?? 16}"><b id="cc-blur-v">${S.settings.glassBlur ?? 16} px</b></div>
+    <p class="muted" style="margin:6px 0 0;font-size:.82rem">Glass makes cards and bars see-through. 0% = solid. Looks best with a background image.</p>
     <p class="muted" style="margin:10px 0 0;font-size:.82rem">Colours and image are saved on this device only. The image is not part of the backup or sync.</p>
     <button class="btn small ghost" style="margin-top:8px" data-act="cc-reset" data-k="all">Reset to Mint</button></div>`;
 }
@@ -1162,7 +1170,7 @@ document.addEventListener('click', async e => {
   else if (act === 'bg-add') { let st = [...(S.settings.bgStops || [])]; if (!st.length) { const c = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); st = [/^#[0-9a-f]{6}$/i.test(c) ? c : '#ffffff']; } st.push(['#6366f1', '#ec4899', '#f59e0b', '#10b981'][st.length - 1] || '#6366f1'); S.settings = { ...S.settings, bgStops: st, scheme: 'custom' }; await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
   else if (act === 'bg-rm') { const st = [...S.settings.bgStops]; st.splice(i, 1); S.settings = { ...S.settings, bgStops: st, scheme: 'custom' }; await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
   else if (act === 'bg-clear') { S.settings = { ...S.settings, bgStops: [], scheme: 'custom' }; await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
-  else if (act === 'cc-reset') { const k = b.dataset.k; S.settings = { ...S.settings, ...(k === 'all' ? { scheme: 'mint', accent: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35 } : { [k]: null, scheme: 'custom' }) }; if (k === 'all') { S.bgimg = null; await DB.delMeta('bgimage'); } await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
+  else if (act === 'cc-reset') { const k = b.dataset.k; S.settings = { ...S.settings, ...(k === 'all' ? { scheme: 'mint', accent: 'mint', bgStops: [], bgAng: 160, cAcc: null, cBar: null, cTab: null, bgDim: 35, glass: 0, glassBlur: 16 } : { [k]: null, scheme: 'custom' }) }; if (k === 'all') { S.bgimg = null; await DB.delMeta('bgimage'); } await DB.setMeta('settings', S.settings); applyTheme(); routeKeep(); }
   else if (act === 'cc-img-rm') { S.bgimg = null; await DB.delMeta('bgimage'); applyTheme(); routeKeep(); }
   else if (act === 'export') exportData();
   else if (act === 'import') importData(b.dataset.mode);
