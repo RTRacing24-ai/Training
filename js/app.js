@@ -471,12 +471,12 @@ views.progress = () => {
   for (const s of S.sessions) { for (const p of sessionPRs(s)) { recent.push({ s, p }); } if (recent.length >= 40) break; }
   const recentShow = recent.slice(0, 12);
   const best = [...S.byEx.entries()].filter(([id, r]) => r.bestE1rm > 0).sort((a, b) => b[1].bestE1rm - a[1].bestE1rm).slice(0, 12);
-  return weekly + healthCard() + coachCard() + bodyweightCard() + `<div class="card"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
+  return weekly + muscleMapCard() + recoveryCard() + loadCard() + recentSessionsCard() + healthCard() + coachCard() + bodyweightCard() + `<div class="card wide"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
     <div class="stat-row" style="margin-top:8px"><span class="stat">last 4 weeks <b>${sum(last4, 'n')}</b> sessions</span><span class="stat"><b>${(sum(last12, 'n') / 12).toFixed(1)}</b> sessions per week (12 wk avg)</span></div></div>
    ${muscleCard()}
-   <h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
+   <section class="dsec"><h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
     <div class="muted" style="margin-top:8px">Est. 1RM is calculated by the app (Epley formula, sets of 1 to 12 reps). It is not HubFit's number.</div></div>
-   <h2 class="sub">Latest records</h2><div class="list">${recentShow.length ? recentShow.map(({ s, p }) => `<a class="card tap" href="#/session/${s.id}" style="text-decoration:none;color:inherit"><div class="row"><div class="grow"><div class="title">${esc(exName(p.id))}</div><div class="muted">${fmtDate(s.date)}</div></div><div style="text-align:right"><span class="tag">${p.type} ${fmt(Math.round(p.value * 10) / 10)} kg</span><div class="muted">was ${fmt(Math.round(p.prev * 10) / 10)}</div></div></div></a>`).join('') : '<div class="card muted">No records found.</div>'}</div>`;
+   </section><section class="dsec"><h2 class="sub">Latest records</h2><div class="list">${recentShow.length ? recentShow.map(({ s, p }) => `<a class="card tap" href="#/session/${s.id}" style="text-decoration:none;color:inherit"><div class="row"><div class="grow"><div class="title">${esc(exName(p.id))}</div><div class="muted">${fmtDate(s.date)}</div></div><div style="text-align:right"><span class="tag">${p.type} ${fmt(Math.round(p.value * 10) / 10)} kg</span><div class="muted">was ${fmt(Math.round(p.prev * 10) / 10)}</div></div></div></a>`).join('') : '<div class="card muted">No records found.</div>'}</div></section>`;
 };
 
 
@@ -659,35 +659,109 @@ function coachCard() {
     <details style="margin-top:10px"><summary>Preview (${txt.length.toLocaleString('en-GB')} characters)</summary><pre class="coachpre" id="coach-pre">${esc(txt)}</pre></details></div>`;
 }
 
-// ---------- muscle heatmap
-function heatCard() {
-  const mode = S.ui?.heat || 'week', rows = muscleStats(), val = {};
-  for (const r of rows) { const k = r.muscle === 'Core' ? 'Abdominals' : r.muscle; val[k] = (val[k] || 0) + (mode === 'week' ? r.week : r.avg); }
-  const tgt = 10, fill = m => { const v = val[m] || 0; return v > 0 ? `fill="var(--accent)" fill-opacity="${(0.22 + 0.78 * Math.min(1, v / tgt)).toFixed(2)}"` : `fill="var(--surface)" fill-opacity=".65" stroke="var(--line)" stroke-width="1"`; };
-  const z = (m, shape) => shape.replace('/>', ` ${fill(m)} class="mz"><title>${m}: ${(val[m] || 0).toFixed(mode === 'week' ? 0 : 1)} sets</title></${shape.match(/^<(\w+)/)[1]}>`);
-  const el = (cx, cy, rx, ry, rot = 0) => `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"${rot ? ` transform="rotate(${rot} ${cx} ${cy})"` : ''}/>`;
-  const mir = (f) => f(0) + f(1);
-  const base = `<g fill="var(--line)" fill-opacity=".55"><circle cx="100" cy="22" r="14"/><rect x="92" y="34" width="16" height="12" rx="4"/><path d="M60 48 Q100 38 140 48 L130 126 Q100 136 70 126 Z"/>
-    <ellipse cx="52" cy="76" rx="9" ry="23" transform="rotate(12 52 76)"/><ellipse cx="148" cy="76" rx="9" ry="23" transform="rotate(-12 148 76)"/><ellipse cx="45" cy="114" rx="8" ry="21" transform="rotate(8 45 114)"/><ellipse cx="155" cy="114" rx="8" ry="21" transform="rotate(-8 155 114)"/>
-    <ellipse cx="86" cy="162" rx="15" ry="34"/><ellipse cx="114" cy="162" rx="15" ry="34"/><ellipse cx="85" cy="206" rx="10" ry="22"/><ellipse cx="115" cy="206" rx="10" ry="22"/></g>`;
-  const L = (x, rot) => x, mirX = x => 200 - x;
-  const front = base +
-    z('Shoulders', el(62, 54, 11, 10)) + z('Shoulders', el(138, 54, 11, 10)) + z('Chest', el(84, 70, 15, 12)) + z('Chest', el(116, 70, 15, 12)) +
-    z('Abdominals', '<rect x="88" y="88" width="24" height="38" rx="9"/>') +
-    z('Biceps', el(52, 76, 7, 17, 12)) + z('Biceps', el(148, 76, 7, 17, -12)) + z('Forearms', el(45, 114, 6, 17, 8)) + z('Forearms', el(155, 114, 6, 17, -8)) +
-    z('Quadriceps', el(86, 160, 13, 30)) + z('Quadriceps', el(114, 160, 13, 30));
-  const back = base +
-    z('Traps', '<path d="M100 41 L82 54 L100 82 L118 54 Z"/>') + z('Shoulders', el(62, 54, 11, 10)) + z('Shoulders', el(138, 54, 11, 10)) +
-    z('Lats', el(80, 96, 12, 24, -8)) + z('Lats', el(120, 96, 12, 24, 8)) + z('Middle Back', el(100, 84, 11, 11)) + z('Lower Back', '<rect x="89" y="108" width="22" height="18" rx="7"/>') +
-    z('Triceps', el(52, 76, 7, 17, 12)) + z('Triceps', el(148, 76, 7, 17, -12)) + z('Forearms', el(45, 114, 6, 17, 8)) + z('Forearms', el(155, 114, 6, 17, -8)) +
-    z('Glutes', el(88, 140, 14, 12)) + z('Glutes', el(112, 140, 14, 12)) + z('Hamstrings', el(86, 170, 12, 22)) + z('Hamstrings', el(114, 170, 12, 22)) + z('Calves', el(85, 206, 9, 18)) + z('Calves', el(115, 206, 9, 18));
-  const chips = MUSCLES.filter(m => m !== 'Core').map(m => [m, val[m] || 0]).sort((x, y) => y[1] - x[1]);
-  const nomu = rows.filter(r => !r.muscle).reduce((n, r) => n + (mode === 'week' ? r.week : r.avg), 0);
-  return `<div class="card"><div class="title">Muscle heatmap</div><p class="muted" style="margin-bottom:8px">Working sets per muscle. Darker means more sets, full colour at ${tgt} or more.</p>
-    ${btnGroup('heat', [['week', 'This week'], ['avg', '4-week average']], mode)}
-    <svg viewBox="0 0 410 246" class="heat" role="img" aria-label="Muscle heatmap, front and back"><g>${front}</g><g transform="translate(210 0)">${back}</g><text x="100" y="242" text-anchor="middle" class="hl">Front</text><text x="310" y="242" text-anchor="middle" class="hl">Back</text></svg>
-    <div class="chips">${chips.map(([m, v]) => `<span class="chip ${v ? '' : 'zero'}"><b>${mode === 'week' ? v : v.toFixed(1)}</b> ${m}</span>`).join('')}</div>
-    ${nomu > 0.04 ? `<p class="muted" style="margin:8px 0 0;font-size:.82rem">${mode === 'week' ? nomu : nomu.toFixed(1)} sets are not shown because their exercise has no muscle assigned (set it further down).</p>` : ''}</div>`;
+// ---------- muscle map (front and back figures, tap a muscle for details)
+const MM_ALIAS = { 'Upper Back': 'Middle Back', 'Obliques': 'Core' };
+const MM_F = {  // left half of the front view, mirrored automatically
+  Traps: 'M92 42 L92 55 Q76 56 62 61 Q74 49 92 42Z',
+  Shoulders: 'M58 60 Q44 62 42 78 Q42 90 50 97 Q56 80 61 66Z',
+  Chest: 'M97 63 Q78 58 62 67 Q60 85 72 95 Q88 97 98 91Z',
+  Biceps: 'M50 100 Q42 102 40 119 Q40 127 46 130 Q52 116 55 102Z',
+  Forearms: 'M44 136 Q36 142 30 170 Q28 188 30 196 Q38 188 42 169 Q46 152 49 138Z',
+  Abdominals: 'M85 101 h12 a3 3 0 0 1 3 3 v8 a3 3 0 0 1 -3 3 h-12 a3 3 0 0 1 -3 -3 v-8 a3 3 0 0 1 3 -3Z M85 119 h12 a3 3 0 0 1 3 3 v8 a3 3 0 0 1 -3 3 h-12 a3 3 0 0 1 -3 -3 v-8 a3 3 0 0 1 3 -3Z M85 137 h12 a3 3 0 0 1 3 3 v11 a3 3 0 0 1 -3 3 h-12 a3 3 0 0 1 -3 -3 v-11 a3 3 0 0 1 3 -3Z',
+  Core: 'M71 100 Q64 122 68 152 Q77 142 80 130 Q80 114 79 101Z',
+  Quadriceps: 'M96 206 Q80 202 66 216 Q60 252 66 286 Q80 292 90 284 Q98 252 96 206Z',
+  Calves: 'M68 298 Q62 322 66 352 Q70 366 75 372 Q83 352 83 324 Q83 302 78 296Z'
+};
+const MM_B = {
+  Traps: 'M100 43 Q84 48 62 62 Q76 78 100 104Z',
+  Shoulders: 'M58 60 Q44 62 42 78 Q42 90 50 97 Q56 80 61 66Z',
+  Lats: 'M97 104 Q82 84 63 90 Q61 112 73 140 Q87 136 97 122Z',
+  'Middle Back': 'M98 76 Q85 74 76 84 Q84 98 98 100Z',
+  'Lower Back': 'M98 126 Q87 128 81 140 Q83 154 98 156Z',
+  Triceps: 'M50 100 Q42 102 40 119 Q40 127 46 130 Q52 116 55 102Z',
+  Forearms: 'M44 136 Q36 142 30 170 Q28 188 30 196 Q38 188 42 169 Q46 152 49 138Z',
+  Glutes: 'M98 160 Q80 156 64 170 Q60 192 72 206 Q90 206 98 198Z',
+  Hamstrings: 'M96 212 Q80 208 66 220 Q60 254 68 286 Q82 292 92 284 Q98 252 96 212Z',
+  Calves: 'M68 298 Q60 324 66 354 Q72 364 78 356 Q86 332 84 302 Q76 294 68 298Z'
+};
+const MM_BODY = 'M92 40 L92 53 Q70 56 58 62 Q44 68 40 84 L34 128 Q30 134 26 182 Q22 196 20 214 L33 216 Q36 198 38 192 Q46 156 49 140 L52 104 Q56 94 58 90 Q66 120 68 152 Q60 170 60 192 Q56 232 64 292 Q60 332 66 356 Q68 380 70 392 Q60 396 60 406 L84 406 Q86 392 85 360 Q86 332 87 296 Q92 250 95 232 Q98 214 100 204 L100 40Z';
+function mmData() {
+  const now = Date.now(), mon = mondayOf(new Date()).getTime(), out = new Map();
+  const get = m => { if (!out.has(m)) out.set(m, { d7: 0, d28: 0, wk: Array(8).fill(0), last: 0, lastSets: 0, ses: new Map(), ex: new Map() }); return out.get(m); };
+  for (const sess of S.sessions) {
+    const t = D(sess.date).getTime(); if (now - t > 56 * 864e5) break;
+    const wi = Math.max(0, Math.round((mon - mondayOf(new Date(t)).getTime()) / (7 * 864e5)));
+    for (const st of workSets(sess)) {
+      if (!(st.reps > 0 || st.time > 0)) continue;
+      const ex = S.exercises.get(st.exerciseId); if (!ex) continue;
+      const credits = [[ex.muscle, 1], ...(Array.isArray(ex.secondary) ? ex.secondary : []).map(m => [m, .5])];
+      for (const [raw, c] of credits) {
+        const m = MM_ALIAS[raw] || raw; if (!m || !(m in MM_F || m in MM_B)) continue;
+        const r = get(m);
+        if (now - t <= 7 * 864e5) r.d7 += c;
+        if (now - t <= 28 * 864e5) { r.d28 += c; if (c === 1) r.ex.set(st.exerciseId, (r.ex.get(st.exerciseId) || 0) + 1); }
+        if (wi < 8) r.wk[wi] += c;
+        r.ses.set(sess.id, (r.ses.get(sess.id) || 0) + c); if (t >= r.last) { r.last = t; r.lastId = sess.id; }
+      }
+    }
+  }
+  for (const r of out.values()) r.lastSets = r.ses.get(r.lastId) || 0;
+  return out;
+}
+function mmRecovery(r) {
+  if (!r || !r.last) return null;
+  const h = (Date.now() - r.last) / 36e5, need = 48 + Math.min(48, Math.max(0, r.lastSets - 4) * 6);
+  return Math.min(100, Math.round(h / need * 100));
+}
+const mmRing = (pct, size = 56, label = '') => { const r = 22, c = 2 * Math.PI * r;
+  return `<svg viewBox="0 0 56 56" width="${size}" height="${size}" role="img" aria-label="${label} ${pct ?? 'no data'}%"><circle cx="28" cy="28" r="${r}" fill="none" stroke="var(--line)" stroke-width="5"/>${pct == null ? '' : `<circle cx="28" cy="28" r="${r}" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(c * pct / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 28 28)"/>`}<text x="28" y="32" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">${pct == null ? '–' : pct}</text></svg>`; };
+function muscleMapCard() {
+  const data = mmData(), per = S.ui?.mmPer ? (S.ui.mmPer === 28 ? 28 : 7) : ([...data.values()].some(r => r.d7 > 0) ? 7 : 28), key = per === 7 ? 'd7' : 'd28';
+  if (!data.size) return `<div class="card"><div class="title">Muscle map</div><p class="muted">Log some workouts with muscle groups set and your body map shows up here.</p></div>`;
+  const val = m => data.get(m)?.[key] || 0, max = Math.max(1, ...[...data.keys()].map(val));
+  const ranked = [...data.keys()].sort((a, b) => val(b) - val(a)), sel = S.ui?.mmSel && data.has(S.ui.mmSel) ? S.ui.mmSel : ranked[0];
+  const reg = (m, d) => { const v = val(m), n = v / max, on = m === sel;
+    const f = v > 0 ? `fill="var(--accent)" fill-opacity="${(0.2 + 0.8 * n).toFixed(2)}"` : `fill="var(--line)" fill-opacity=".35"`;
+    const one = tr => `<path d="${d}" ${f} ${on ? 'stroke="var(--on-bg, #fff)" stroke-width="1.6"' : 'stroke="rgba(255,255,255,.18)" stroke-width=".6"'}${tr ? ` transform="${tr}"` : ''}/>`;
+    return `<g data-act="mm-pick" data-v="${m}" role="button" aria-label="${m}, ${v} sets"><title>${m}: ${+v.toFixed(1)} sets</title>${one('')}${one('translate(200 0) scale(-1 1)')}</g>`; };
+  const fig = (regs, label) => `<svg viewBox="0 0 200 410" class="mmfig" role="group" aria-label="${label}"><g fill="var(--line)" fill-opacity=".5"><ellipse cx="100" cy="24" rx="13" ry="16"/><path d="${MM_BODY}"/><path d="${MM_BODY}" transform="translate(200 0) scale(-1 1)"/></g>${Object.entries(regs).map(([m, d]) => reg(m, d)).join('')}<text x="100" y="408" text-anchor="middle" font-size="10" fill="currentColor" opacity=".6">${label}</text></svg>`;
+  const r = data.get(sel), pct = mmRecovery(r), top = [...r.ex.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const days = r.last ? Math.floor((Date.now() - r.last) / 864e5) : null, wmax = Math.max(1, ...r.wk);
+  const wk = [...r.wk].reverse();
+  const headline = val(ranked[0]) > 0 ? `${esc(ranked[0])} worked hardest ${per === 7 ? 'in the last 7 days' : 'in the last 28 days'}.` : `No sets in the last ${per} days.`;
+  return `<div class="card mm"><div class="title">Muscle map</div><div class="mm-head">${headline}</div>
+    <div class="row" style="margin:8px 0 4px">${btnGroup('mm-per', [[7, '7 days'], [28, '28 days']], per)}</div>
+    <div class="mm-figs">${fig(MM_F, 'Front')}${fig(MM_B, 'Back')}</div>
+    <div class="mm-legend"><span>Less work</span><i></i><span>More work</span></div>
+    <div class="mm-detail"><div class="row" style="align-items:center;gap:14px">${mmRing(pct, 64, 'Recovered')}<div class="grow"><div class="title" style="font-size:1.05rem">${esc(sel)}</div><div class="muted">${pct == null ? 'Not trained in the last 8 weeks.' : `Recovered about ${pct}% · last trained ${days === 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}`}</div></div></div>
+      <div class="wgrid" style="margin-top:10px"><div class="ws"><b>${+r.d7.toFixed(1)}</b><span>sets, 7 days</span></div><div class="ws"><b>${+r.d28.toFixed(1)}</b><span>sets, 28 days</span></div><div class="ws"><b>${+(r.d28 / 4).toFixed(1)}</b><span>per week (avg)</span></div></div>
+      <svg viewBox="0 0 160 46" class="mmbars" role="img" aria-label="Sets per week, last 8 weeks">${wk.map((v, i) => `<rect x="${i * 20 + 3}" y="${(40 - v / wmax * 38).toFixed(1)}" width="14" height="${(Math.max(v ? 2 : 0, v / wmax * 38)).toFixed(1)}" rx="3" fill="var(--accent)" fill-opacity="${i === 7 ? 1 : .55}"/>`).join('')}<line x1="0" x2="160" y1="41" y2="41" stroke="var(--line)"/></svg>
+      <div class="muted" style="font-size:.78rem;margin-top:-2px">Sets per week, last 8 weeks (this week on the right)</div>
+      ${top.length ? `<div class="chips" style="margin-top:8px">${top.map(([id, n]) => `<span class="chip"><b>${n}</b> ${esc(exName(id))}</span>`).join('')}</div>` : ''}</div>
+    <p class="muted" style="margin:10px 0 0;font-size:.78rem">Counts working sets (warm-ups left out). Helper muscles count as half a set. Recovery is a rough estimate from time since you last trained and how hard that session was. It is not a medical measure.</p></div>`;
+}
+function loadCard() {
+  const days = 120, now = new Date(); now.setHours(0, 0, 0, 0); const vol = Array(days).fill(0);
+  for (const sess of S.sessions) { const t = new Date(D(sess.date)); t.setHours(0, 0, 0, 0); const i = days - 1 - Math.round((now - t) / 864e5); if (i >= 0 && i < days) vol[i] += volOf(workSets(sess)); }
+  if (vol.filter(Boolean).length < 4) return '';
+  let fit = 0, fat = 0; const F = [], T = [];
+  for (const v of vol) { fit += (v - fit) / 28; fat += (v - fat) / 7; F.push(fit); T.push(fat); }
+  const n = 90, f = F.slice(-n), t = T.slice(-n), mx = Math.max(1, ...f, ...t);
+  const pts = a => a.map((v, i) => `${(i / (n - 1) * 300).toFixed(1)},${(104 - v / mx * 98).toFixed(1)}`).join(' ');
+  const r = fit > 0 ? fat / fit : 0, word = r > 1.35 ? 'Fatigue is high compared to your fitness. A lighter day or rest would fit.' : r < .75 ? 'You are fresh. Fatigue is low compared to your fitness.' : 'Fatigue and fitness are in balance.';
+  return `<div class="card wide"><div class="title">Fitness and fatigue</div><div class="mm-head">${word}</div>
+    <svg viewBox="0 0 300 110" class="loadsvg" role="img" aria-label="Fitness and fatigue, last 90 days"><line x1="0" x2="300" y1="105" y2="105" stroke="var(--line)"/><polyline points="${pts(f)}" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round"/><polyline points="${pts(t)}" fill="none" stroke="var(--fg, #222)" stroke-opacity=".7" stroke-width="1.6" stroke-dasharray="4 3" stroke-linejoin="round"/></svg>
+    <div class="mm-legend" style="margin-top:6px"><span style="color:var(--accent)">● Fitness (28-day average load)</span><span style="margin-left:auto">○ Fatigue (7-day average load)</span></div>
+    <p class="muted" style="margin:6px 0 0;font-size:.78rem">Calculated by TrainLog from your daily training volume (reps × weight). It is an estimate, not a medical measure.</p></div>`;
+}
+function recentSessionsCard() {
+  const rows = S.sessions.slice(0, 10); if (!rows.length) return '';
+  return `<div class="card"><div class="title">Recent sessions</div><div class="rs">${rows.map(x => { const w = workSets(x); return `<a class="rs-row" href="#/session/${x.id}"><span class="grow"><b>${esc(x.workoutName || 'Workout')}</b><small>${fmtShort(x.date)}</small></span><span>${w.length} sets</span><span>${x.durationMin ? hm(x.durationMin) : ''}</span></a>`; }).join('')}</div></div>`;
+}
+function recoveryCard() {
+  const data = mmData(), rows = [...data.entries()].filter(([, r]) => r.last && Date.now() - r.last <= 28 * 864e5).map(([m, r]) => [m, mmRecovery(r)]).sort((a, b) => a[1] - b[1]);
+  if (!rows.length) return '';
+  return `<div class="card"><div class="title">Recovered right now</div><div class="muted" style="margin-bottom:8px">Estimate. Lowest first.</div><div class="rings">${rows.map(([m, p]) => `<button class="ringbtn" data-act="mm-pick" data-v="${m}">${mmRing(p, 56, m)}<span>${esc(m)}</span></button>`).join('')}</div></div>`;
 }
 
 // ---------- workout recap
@@ -977,6 +1051,7 @@ function route() {
   const key = name || 'home';
   const same = route.last === location.hash, y = window.scrollY;
   route.last = location.hash;
+  view.dataset.route = key; document.body.dataset.route = key;
   view.innerHTML = (views[key] || views.home)(arg);
   window.scrollTo(0, same ? y : 0);
   if (name === 'workout') tickElapsed();
@@ -1103,6 +1178,8 @@ document.addEventListener('click', async e => {
     for (const k of ids) { const s = STARTER[k]; const ex = { id: 'c_' + uid(), name: s[0], kind: s[3] || 'reps', muscle: s[1], secondary: [], equipment: s[2], notes: '' }; await saveRec('exercises', ex); S.exercises.set(ex.id, ex); }
     buildIndex(); closeModal(); route(); toast(`Added ${ids.length} exercise${ids.length === 1 ? '' : 's'}`);
   }
+  else if (act === 'mm-per') { S.ui = { ...S.ui, mmPer: +b.dataset.v }; routeKeep(); }
+  else if (act === 'mm-pick') { S.ui = { ...S.ui, mmSel: b.dataset.v }; routeKeep(); }
   else if (act === 'coachw') { S.ui = { ...S.ui, coachW: +b.dataset.v }; routeKeep(); }
   else if (act === 'heat') { S.ui = { ...S.ui, heat: b.dataset.v }; routeKeep(); }
   else if (act === 'coach-open') {

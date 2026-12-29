@@ -241,6 +241,35 @@ input[type=date]::-webkit-date-and-time-value { text-align: left; }
 code.cp { display: block; word-break: break-all; font-size: .76rem; background: var(--accent-soft); border-radius: 8px; padding: 6px 8px; margin: 4px 0; }
 .steps li { margin: 8px 0; }
 
+/* ---- Muscle map ---- */
+.mm-head { font-size: 1.05rem; font-weight: 600; margin-top: 2px; }
+.mm-figs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; }
+.mmfig { width: 100%; height: auto; max-height: 430px; }
+.mmfig g[data-act] { cursor: pointer; } .mmfig g[data-act] path { transition: fill-opacity .25s; }
+.mm-legend { display: flex; align-items: center; gap: 8px; font-size: .78rem; color: var(--muted, inherit); opacity: .85; margin: 2px 0 10px; }
+.mm-legend i { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 20%, transparent), var(--accent)); }
+.mm-detail { border-top: 1px solid var(--line); padding-top: 12px; }
+.mmbars { width: 100%; height: 56px; margin-top: 10px; }
+.rings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.ringbtn { background: none; border: 0; color: inherit; display: flex; flex-direction: column; align-items: center; gap: 2px; font: inherit; font-size: .8rem; padding: 4px; cursor: pointer; }
+
+/* ---- Dashboard on wide screens (Progress tab) ---- */
+.dsec { display: contents; }
+.loadsvg { width: 100%; height: auto; max-height: 220px; margin-top: 8px; }
+.rs { display: grid; gap: 2px; margin-top: 6px; }
+.rs-row { display: flex; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; font-size: .9rem; }
+.rs-row small { display: block; opacity: .65; font-size: .75rem; }
+@media (min-width: 1000px) {
+  body[data-route="progress"] .topbar-in, body[data-route="progress"] main { max-width: 1480px; }
+  main[data-route="progress"] { grid-template-columns: minmax(420px, 1.15fr) 1fr 1fr; align-items: start; gap: 18px; padding: 22px 24px 28px; grid-auto-flow: dense; }
+  main[data-route="progress"] > .mm { grid-column: 1; grid-row: 1 / span 7; }
+  main[data-route="progress"] > .dsec { display: grid; gap: 10px; align-content: start; }
+  main[data-route="progress"] > .card.wide { grid-column: span 2; }
+  main[data-route="progress"] > .muted { grid-column: 1 / -1; }
+  main[data-route="progress"] .mmfig { max-height: 560px; }
+  main[data-route="progress"] .rings { grid-template-columns: repeat(3, 1fr); }
+}
+
 /* ---- Glass mode (html.glass): see-through boxes over the background ----
    --gp colour opacity, --gb blur, --gk 0..1 clarity (drives the text shadow), --gs/--gbs pop-up opacity/blur (never below 78% / 12px) */
 .glass { --gline: rgba(255,255,255,.28); --shc: 0,0,0; }
