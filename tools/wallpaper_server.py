@@ -10,12 +10,14 @@ header X-App: 1, and only lets the TrainLog site (and localhost for testing) rea
 Usage:  python wallpaper_server.py                       (port 8765)
         python wallpaper_server.py 8765 C:\\test.jpg        (fixed file, for testing)
 """
-import os, sys, glob
+import os, sys, glob, time, subprocess, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
-FIXED = sys.argv[2] if len(sys.argv) > 2 else None
+BACKGROUND = '--background' in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != '--background']
+PORT = int(ARGS[0]) if ARGS else 8765
+FIXED = ARGS[1] if len(ARGS) > 1 else None
 SITE = 'https://rtracing24-ai.github.io'
 
 
@@ -95,7 +97,72 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False  # on Windows, reuse would let two helpers share the port
+
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = os.path.join(HERE, 'helper_log.txt')
+
+
+def log(msg):
+    line = time.strftime('%Y-%m-%d %H:%M:%S  ') + str(msg)
+    try:
+        with open(LOG, 'a', encoding='utf-8') as f:
+            f.write(line + '\n')
+    except OSError:
+        pass
+    if sys.stdout:
+        print(msg)
+
+
+def probe():
+    """Ask the helper for the picture the way TrainLog does. Returns (ok, text)."""
+    req = urllib.request.Request(f'http://127.0.0.1:{PORT}/desktop', headers={'X-App': '1', 'Origin': SITE})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=4) as r:
+            n = len(r.read())
+            return r.status == 200 and n > 0, f'picture received, {n // 1024} KB'
+    except urllib.error.HTTPError as e:
+        return False, f'the helper answered {e.code}' + (' (no wallpaper picture found)' if e.code == 404 else '')
+    except Exception as e:
+        return False, f'no answer ({e})'
+
+
+def start_background():
+    try:
+        open(LOG, 'w').close()
+    except OSError:
+        pass
+    log(f'Python {sys.version.split()[0]} at {sys.executable}')
+    log(f'Wallpaper file: {wallpaper_path()}')
+    if probe()[0]:
+        log('OK: the helper was already running.')
+        return True
+    exe = os.path.join(os.path.dirname(sys.executable), 'pythonw.exe')
+    exe = exe if os.path.isfile(exe) else sys.executable
+    flags = 0x00000008 | 0x00000200 if os.name == 'nt' else 0  # detached, own process group
+    subprocess.Popen([exe, os.path.abspath(__file__), str(PORT)] + ([FIXED] if FIXED else []), cwd=HERE, creationflags=flags,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    text = ''
+    for _ in range(16):
+        time.sleep(.5)
+        ok, text = probe()
+        if ok:
+            log('OK: the helper is running, ' + text + '.')
+            return True
+    log('PROBLEM: ' + text)
+    return False
+
+
 if __name__ == '__main__':
-    print(f'TrainLog wallpaper helper on http://127.0.0.1:{PORT}  (wallpaper: {wallpaper_path()})')
-    print('Leave this window open. Press Ctrl+C to stop.')
-    ThreadingHTTPServer(('127.0.0.1', PORT), H).serve_forever()
+    if BACKGROUND:
+        sys.exit(0 if start_background() else 1)
+    try:
+        srv = Server(('127.0.0.1', PORT), H)
+    except OSError as e:
+        log(f'PROBLEM: could not open port {PORT}: {e}')
+        sys.exit(1)
+    log(f'Serving on http://127.0.0.1:{PORT}')
+    srv.serve_forever()

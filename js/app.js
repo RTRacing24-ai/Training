@@ -375,7 +375,7 @@ views.settings = () => {
     <label class="check-row"><input type="checkbox" id="set-sound" ${S.settings.sound ? 'checked' : ''}> Sound at the end</label>
     <label class="check-row"><input type="checkbox" id="set-vib" ${S.settings.vibrate ? 'checked' : ''}> Vibrate at the end (not on iPhone)</label></div>
    <div class="card"><div class="title">Storage</div><p class="muted" id="persist">Ask the browser not to delete this data when space runs low.</p><button class="btn block" data-act="persist">Protect my data</button></div>
-   <div class="muted" style="text-align:center">Suggestions use double progression: reach the top of the rep range, then add weight. They are calculated by the app from your last session, not by a coach.<br><br>TrainLog v33 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
+   <div class="muted" style="text-align:center">Suggestions use double progression: reach the top of the rep range, then add weight. They are calculated by the app from your last session, not by a coach.<br><br>TrainLog v34 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
 };
 
 
@@ -966,10 +966,15 @@ async function pollWallpaper(force) {
       applyBgImage();
     } else if (r.status !== 204) throw new Error('no wallpaper');
     S.wpStatus = 'ok';
-  } catch (e) { S.wpStatus = 'off'; }
+  } catch (e) { S.wpStatus = e.message === 'no wallpaper' ? 'nopic' : (await wpBlocked()) ? 'blocked' : 'off'; }
   const el = document.getElementById('wp-status'); if (el) el.textContent = wpStatusText();
 }
-const wpStatusText = () => !S.settings.liveWp ? 'Off' : S.wpStatus === 'ok' ? 'Connected. Following your PC wallpaper.' : S.wpStatus === 'off' ? 'Helper not found. Start it on this computer (see below).' : 'Connecting…';
+// Chrome and Edge ask for permission before a website may talk to a program on the same computer
+async function wpBlocked() {
+  for (const name of ['loopback-network', 'local-network-access']) { try { if ((await navigator.permissions.query({ name })).state === 'denied') return true; } catch (e) { /* name not known in this browser */ } }
+  return false;
+}
+const wpStatusText = () => !S.settings.liveWp ? 'Off' : S.wpStatus === 'ok' ? 'Connected. Following your PC wallpaper.' : S.wpStatus === 'off' ? 'No contact with the helper. Start it on this computer, and choose Allow if the browser asks about local network or apps on this device.' : S.wpStatus === 'blocked' ? 'Your browser blocks it. Click the icon left of the web address, allow local network or apps on this device, then reload.' : S.wpStatus === 'nopic' ? 'The helper is running but found no wallpaper picture.' : 'Connecting…';
 setInterval(() => { if (document.visibilityState === 'visible') pollWallpaper(); }, 20000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pollWallpaper(); });
 window.addEventListener('focus', () => pollWallpaper());
