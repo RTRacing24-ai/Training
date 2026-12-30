@@ -253,14 +253,14 @@ const sessionRow = s => `<a class="card tap" href="#/session/${s.id}" style="tex
 views.history = () => {
   const q = (S.ui?.hq || '').toLowerCase();
   const list = S.sessions.filter(s => !q || (s.workoutName + ' ' + s.programName + ' ' + s.note).toLowerCase().includes(q));
-  let html = calendarCard() + `<input type="search" id="hq" placeholder="Search workout, program or note" value="${esc(S.ui?.hq || '')}"><div class="muted">${list.length} of ${S.sessions.length} sessions</div>`;
+  let html = calendarCard() + `<div class="hcol"><input type="search" id="hq" placeholder="Search workout, program or note" value="${esc(S.ui?.hq || '')}"><div class="muted">${list.length} of ${S.sessions.length} sessions</div>`;
   let month = '';
   for (const s of list) {
     const m = D(s.date).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
     if (m !== month) { month = m; html += `<h2 class="sub">${m}</h2>`; }
     html += sessionRow(s);
   }
-  return html;
+  return html + '</div>';
 };
 
 views.session = id => {
@@ -373,7 +373,7 @@ views.settings = () => {
     <label class="check-row"><input type="checkbox" id="set-sound" ${S.settings.sound ? 'checked' : ''}> Sound at the end</label>
     <label class="check-row"><input type="checkbox" id="set-vib" ${S.settings.vibrate ? 'checked' : ''}> Vibrate at the end (not on iPhone)</label></div>
    <div class="card"><div class="title">Storage</div><p class="muted" id="persist">Ask the browser not to delete this data when space runs low.</p><button class="btn block" data-act="persist">Protect my data</button></div>
-   <div class="muted" style="text-align:center">Suggestions use double progression: reach the top of the rep range, then add weight. They are calculated by the app from your last session, not by a coach.<br><br>TrainLog v5 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
+   <div class="muted" style="text-align:center">Suggestions use double progression: reach the top of the rep range, then add weight. They are calculated by the app from your last session, not by a coach.<br><br>TrainLog v32 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
 };
 
 
@@ -474,7 +474,7 @@ views.progress = () => {
   return weekly + muscleMapCard() + recoveryCard() + loadCard() + recentSessionsCard() + healthCard() + coachCard() + bodyweightCard() + `<div class="card wide"><div class="title">Training volume per week</div><div class="muted" style="margin-bottom:6px">kg lifted (reps × weight), last 26 weeks</div>${barChart(items, 'kg')}
     <div class="stat-row" style="margin-top:8px"><span class="stat">last 4 weeks <b>${sum(last4, 'n')}</b> sessions</span><span class="stat"><b>${(sum(last12, 'n') / 12).toFixed(1)}</b> sessions per week (12 wk avg)</span></div></div>
    ${muscleCard()}
-   <section class="dsec"><h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td>${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
+   <section class="dsec"><h2 class="sub">Best lifts (estimated 1RM)</h2><div class="card"><div class="scroll-x"><table><thead><tr><th>Exercise</th><th>Est. 1RM</th><th>Top weight</th><th>Set on</th></tr></thead><tbody>${best.map(([id, r]) => `<tr><td><a href="#/exercise/${id}" style="color:inherit">${esc(exName(id))}</a></td><td style="white-space:nowrap">${fmt(Math.round(r.bestE1rm * 10) / 10)} kg</td><td>${fmt(r.topWeight)} kg</td><td style="white-space:nowrap">${fmtShort(r.bestE1rmDate)}</td></tr>`).join('')}</tbody></table></div>
     <div class="muted" style="margin-top:8px">Est. 1RM is calculated by the app (Epley formula, sets of 1 to 12 reps). It is not HubFit's number.</div></div>
    </section><section class="dsec"><h2 class="sub">Latest records</h2><div class="list">${recentShow.length ? recentShow.map(({ s, p }) => `<a class="card tap" href="#/session/${s.id}" style="text-decoration:none;color:inherit"><div class="row"><div class="grow"><div class="title">${esc(exName(p.id))}</div><div class="muted">${fmtDate(s.date)}</div></div><div style="text-align:right"><span class="tag">${p.type} ${fmt(Math.round(p.value * 10) / 10)} kg</span><div class="muted">was ${fmt(Math.round(p.prev * 10) / 10)}</div></div></div></a>`).join('') : '<div class="card muted">No records found.</div>'}</div></section>`;
 };
@@ -735,7 +735,7 @@ function muscleMapCard() {
     <div class="mm-legend"><span>Less work</span><i></i><span>More work</span></div>
     <div class="mm-detail"><div class="row" style="align-items:center;gap:14px">${mmRing(pct, 64, 'Recovered')}<div class="grow"><div class="title" style="font-size:1.05rem">${esc(sel)}</div><div class="muted">${pct == null ? 'Not trained in the last 8 weeks.' : `Recovered about ${pct}% · last trained ${days === 0 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}`}</div></div></div>
       <div class="wgrid" style="margin-top:10px"><div class="ws"><b>${+r.d7.toFixed(1)}</b><span>sets, 7 days</span></div><div class="ws"><b>${+r.d28.toFixed(1)}</b><span>sets, 28 days</span></div><div class="ws"><b>${+(r.d28 / 4).toFixed(1)}</b><span>per week (avg)</span></div></div>
-      <svg viewBox="0 0 160 46" class="mmbars" role="img" aria-label="Sets per week, last 8 weeks">${wk.map((v, i) => `<rect x="${i * 20 + 3}" y="${(40 - v / wmax * 38).toFixed(1)}" width="14" height="${(Math.max(v ? 2 : 0, v / wmax * 38)).toFixed(1)}" rx="3" fill="var(--accent)" fill-opacity="${i === 7 ? 1 : .55}"/>`).join('')}<line x1="0" x2="160" y1="41" y2="41" stroke="var(--line)"/></svg>
+      <svg viewBox="0 0 160 46" preserveAspectRatio="none" class="mmbars" role="img" aria-label="Sets per week, last 8 weeks">${wk.map((v, i) => `<rect x="${i * 20 + 3}" y="${(40 - v / wmax * 38).toFixed(1)}" width="14" height="${(Math.max(v ? 2 : 0, v / wmax * 38)).toFixed(1)}" rx="3" fill="var(--accent)" fill-opacity="${i === 7 ? 1 : .55}"/>`).join('')}<line x1="0" x2="160" y1="41" y2="41" stroke="var(--line)"/></svg>
       <div class="muted" style="font-size:.78rem;margin-top:-2px">Sets per week, last 8 weeks (this week on the right)</div>
       ${top.length ? `<div class="chips" style="margin-top:8px">${top.map(([id, n]) => `<span class="chip"><b>${n}</b> ${esc(exName(id))}</span>`).join('')}</div>` : ''}</div>
     <p class="muted" style="margin:10px 0 0;font-size:.78rem">Counts working sets (warm-ups left out). Helper muscles count as half a set. Recovery is a rough estimate from time since you last trained and how hard that session was. It is not a medical measure.</p></div>`;
@@ -750,7 +750,7 @@ function loadCard() {
   const pts = a => a.map((v, i) => `${(i / (n - 1) * 300).toFixed(1)},${(104 - v / mx * 98).toFixed(1)}`).join(' ');
   const r = fit > 0 ? fat / fit : 0, word = r > 1.35 ? 'Fatigue is high compared to your fitness. A lighter day or rest would fit.' : r < .75 ? 'You are fresh. Fatigue is low compared to your fitness.' : 'Fatigue and fitness are in balance.';
   return `<div class="card wide"><div class="title">Fitness and fatigue</div><div class="mm-head">${word}</div>
-    <svg viewBox="0 0 300 110" class="loadsvg" role="img" aria-label="Fitness and fatigue, last 90 days"><line x1="0" x2="300" y1="105" y2="105" stroke="var(--line)"/><polyline points="${pts(f)}" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round"/><polyline points="${pts(t)}" fill="none" stroke="var(--fg, #222)" stroke-opacity=".7" stroke-width="1.6" stroke-dasharray="4 3" stroke-linejoin="round"/></svg>
+    <svg viewBox="0 0 300 110" preserveAspectRatio="none" class="loadsvg" role="img" aria-label="Fitness and fatigue, last 90 days"><line x1="0" x2="300" y1="105" y2="105" stroke="var(--line)"/><polyline points="${pts(f)}" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round"/><polyline points="${pts(t)}" fill="none" stroke="var(--fg, #222)" stroke-opacity=".7" stroke-width="1.6" stroke-dasharray="4 3" stroke-linejoin="round"/></svg>
     <div class="mm-legend" style="margin-top:6px"><span style="color:var(--accent)">● Fitness (28-day average load)</span><span style="margin-left:auto">○ Fatigue (7-day average load)</span></div>
     <p class="muted" style="margin:6px 0 0;font-size:.78rem">Calculated by TrainLog from your daily training volume (reps × weight). It is an estimate, not a medical measure.</p></div>`;
 }
@@ -1040,6 +1040,17 @@ function appearanceCard() {
 
 // ---------- routing and render
 const routeKeep = () => { const y = window.scrollY; route(); window.scrollTo(0, y); };
+// Wide screens: pack the cards of Progress and Settings without holes (grid of 2px rows, each card spans its own height)
+const BOARD_ROW = 2, BOARD_GAP = 18, boardMq = window.matchMedia('(min-width: 1000px)');
+function sizeCard(el) { const n = Math.ceil((el.getBoundingClientRect().height + BOARD_GAP) / BOARD_ROW); if (el._span !== n) { el._span = n; el.style.gridRowEnd = 'span ' + n; } }
+const boardRO = 'ResizeObserver' in window ? new ResizeObserver(es => { for (const e of es) if (e.target.parentElement === view && view.classList.contains('board')) sizeCard(e.target); }) : null;
+function layoutBoard() {
+  if (boardRO) boardRO.disconnect();
+  const on = !!boardRO && boardMq.matches && ['progress', 'settings'].includes(view.dataset.route);
+  view.classList.toggle('board', on);
+  for (const el of view.children) { if (on) { sizeCard(el); boardRO.observe(el); } else { el.style.gridRowEnd = ''; el._span = 0; } }
+}
+boardMq.addEventListener?.('change', layoutBoard);
 function route() {
   if (S.pendingReload && !S.active) { location.reload(); return; }
   const [, name = '', arg] = (location.hash || '#/').slice(1).split('/');
@@ -1053,6 +1064,7 @@ function route() {
   route.last = location.hash;
   view.dataset.route = key; document.body.dataset.route = key;
   view.innerHTML = (views[key] || views.home)(arg);
+  layoutBoard();
   window.scrollTo(0, same ? y : 0);
   if (name === 'workout') tickElapsed();
   updateWakeLock(name === 'workout' && !!S.active);
