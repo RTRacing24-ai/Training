@@ -375,7 +375,7 @@ views.settings = () => {
     <label class="check-row"><input type="checkbox" id="set-sound" ${S.settings.sound ? 'checked' : ''}> Sound at the end</label>
     <label class="check-row"><input type="checkbox" id="set-vib" ${S.settings.vibrate ? 'checked' : ''}> Vibrate at the end (not on iPhone)</label></div>
    <div class="card"><div class="title">Storage</div><p class="muted" id="persist">Ask the browser not to delete this data when space runs low.</p><button class="btn block" data-act="persist">Protect my data</button></div>
-   <div class="muted" style="text-align:center">Suggestions use double progression: reach the top of the rep range, then add weight. They are calculated by the app from your last session, not by a coach.<br><br>TrainLog v34 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
+   <div class="muted" style="text-align:center">Suggestions use double progression: reach the top of the rep range, then add weight. They are calculated by the app from your last session, not by a coach.<br><br>TrainLog v35 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
 };
 
 
@@ -955,7 +955,7 @@ function applyTheme() {
   const hero = getComputedStyle(r).getPropertyValue('--hero1').trim(), m = document.querySelector('meta[name=theme-color]');
   if (m && hero) m.setAttribute('content', hero);
 }
-const WP = 'http://127.0.0.1:8765';
+const WP = 'http://127.0.0.1:47615';
 async function pollWallpaper(force) {
   if (!S.settings.liveWp) return;
   try {

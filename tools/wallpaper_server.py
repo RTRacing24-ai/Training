@@ -7,8 +7,8 @@ Read-only: it never changes any file. Stop it with Ctrl+C (or end pythonw in Tas
 Safety: listens on 127.0.0.1 only, accepts only Host localhost/127.0.0.1, requires the
 header X-App: 1, and only lets the TrainLog site (and localhost for testing) read the answer.
 
-Usage:  python wallpaper_server.py                       (port 8765)
-        python wallpaper_server.py 8765 C:\\test.jpg        (fixed file, for testing)
+Usage:  python wallpaper_server.py                       (port 47615)
+        python wallpaper_server.py 47615 C:\\test.jpg        (fixed file, for testing)
 """
 import os, sys, glob, time, subprocess, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 BACKGROUND = '--background' in sys.argv
 ARGS = [a for a in sys.argv[1:] if a != '--background']
-PORT = int(ARGS[0]) if ARGS else 8765
+PORT = int(ARGS[0]) if ARGS else 47615
 FIXED = ARGS[1] if len(ARGS) > 1 else None
 SITE = 'https://rtracing24-ai.github.io'
 
