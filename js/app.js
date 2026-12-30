@@ -226,7 +226,7 @@ views.home = () => {
   if (!S.programs.length && !S.sessions.length) {
     out.push(`<div class="card"><div class="title">Welcome</div><p class="muted">Your data is empty. Go to Settings and import <b>trainlog-import.json</b> to load your history and programs, or start an empty workout.</p><a class="btn primary" href="#/settings" style="display:inline-block;text-decoration:none">Open Settings</a></div>`);
   }
-  if (S.sessions.length) out.push(weeklyCard(true));
+  if (S.sessions.length) out.push(`<div class="h-side h-week">${weeklyCard(true)}</div>`);
   const last = S.sessions[0];
   let pid = S.ui?.programId || last?.programId; let prog = S.programs.find(p => p.id === pid) || S.programs[0];
   if (prog) {
@@ -234,16 +234,18 @@ views.home = () => {
     const lastInProg = S.sessions.find(s => s.programId === prog.id);
     const idx = lastInProg ? prog.workouts.findIndex(w => w.id === lastInProg.workoutId) : -1;
     const next = prog.workouts.length ? (idx + 1) % prog.workouts.length : -1;
-    out.push(`<h2 class="sub">Program</h2><select id="progpick" aria-label="Program">${S.programs.map(p => `<option value="${p.id}" ${p.id === prog.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`);
+    out.push(`<section class="h-main"><h2 class="sub">Program</h2><select id="progpick" aria-label="Program">${S.programs.map(p => `<option value="${p.id}" ${p.id === prog.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`);
     out.push(`<div class="list">${prog.workouts.map((w, i) => {
       const ls = S.sessions.find(s => s.workoutId === w.id);
       return `<div class="card tap" data-act="start" data-p="${prog.id}" data-w="${w.id}"><div class="row"><div class="grow"><div class="title">${esc(w.name)} ${i === next ? '<span class="tag">Next up</span>' : ''}</div>
-        <div class="muted">${w.items.length} exercises · ${ls ? 'last ' + fmtShort(ls.date) : 'not done yet'}</div></div><button class="btn small primary" tabindex="-1">Start</button></div></div>`;
+        <div class="muted">${w.items.length} exercises · ${ls ? 'last ' + fmtShort(ls.date) : 'not done yet'}</div></div><button class="btn small primary" tabindex="-1">Start</button></div>
+        <ul class="wo-ex">${w.items.map(it => `<li>${esc(exName(it.exerciseId))}<span>${esc([it.sets, it.reps].filter(Boolean).join(' × '))}</span></li>`).join('')}</ul></div>`;
     }).join('')}</div>`);
   }
-  out.push(`<button class="btn block" data-act="start-empty">Start empty workout</button><a class="btn block" href="#/programs" style="display:block;text-align:center;text-decoration:none">Manage programs</a>`);
+  if (!prog) out.push('<section class="h-main">');
+  out.push(`<button class="btn block" data-act="start-empty">Start empty workout</button><a class="btn block" href="#/programs" style="display:block;text-align:center;text-decoration:none">Manage programs</a></section>`);
   if (S.sessions.length) {
-    out.push(`<h2 class="sub">Recent</h2><div class="list">${S.sessions.slice(0, 4).map(sessionRow).join('')}</div>`);
+    out.push(`<section class="h-side h-rec"><h2 class="sub">Recent</h2><div class="list">${S.sessions.slice(0, 4).map(sessionRow).join('')}</div></section>`);
   }
   return out.join('');
 };
@@ -373,7 +375,7 @@ views.settings = () => {
     <label class="check-row"><input type="checkbox" id="set-sound" ${S.settings.sound ? 'checked' : ''}> Sound at the end</label>
     <label class="check-row"><input type="checkbox" id="set-vib" ${S.settings.vibrate ? 'checked' : ''}> Vibrate at the end (not on iPhone)</label></div>
    <div class="card"><div class="title">Storage</div><p class="muted" id="persist">Ask the browser not to delete this data when space runs low.</p><button class="btn block" data-act="persist">Protect my data</button></div>
-   <div class="muted" style="text-align:center">Suggestions use double progression: reach the top of the rep range, then add weight. They are calculated by the app from your last session, not by a coach.<br><br>TrainLog v32 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
+   <div class="muted" style="text-align:center">Suggestions use double progression: reach the top of the rep range, then add weight. They are calculated by the app from your last session, not by a coach.<br><br>TrainLog v33 · weights in kg · est. 1RM uses the Epley formula (calculated by the app)</div>`;
 };
 
 
@@ -1019,10 +1021,10 @@ function appearanceCard() {
   const hex = (k, v) => { const x = v || cs.getPropertyValue(k).trim(); return /^#[0-9a-f]{6}$/i.test(x) ? x : '#808080'; };
   const stops = S.settings.bgStops || [], ang = S.settings.bgAng ?? 160;
   const row = (id, label, key, tok) => `<div class="cc-row"><span>${label}</span><input type="color" id="${id}" value="${hex(tok, S.settings[key])}" aria-label="${label}"><button class="btn small ghost" data-act="cc-reset" data-k="${key}" ${S.settings[key] ? '' : 'disabled'}>Reset</button></div>`;
-  return `<div class="card"><div class="title">Appearance</div><p class="muted" style="margin-bottom:8px">Mode</p>${btnGroup('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], t)}
+  return `<div class="card appc"><div class="title">Appearance</div><div class="ap2"><div><p class="muted" style="margin-bottom:8px">Mode</p>${btnGroup('theme', [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], t)}
     <p class="muted" style="margin:14px 0 0">Colour schemes. Each one sets the background, bars and buttons together.</p>
     <div class="schemes">${SCHEMES.map(s => `<button class="scheme ${cur === s.id ? 'on' : ''}" data-act="scheme" data-v="${s.id}" style="--bgp:${s.p[0]};--barp:${s.p[1]};--tabp:${s.p[2]};--accp:${s.p[3]}" aria-label="${s.name}"><span class="sc-prev"><i></i><b></b><i></i></span><small>${s.name}</small></button>`).join('')}</div>
-    <p class="muted" style="margin:18px 0 0"><b>Customise</b></p>
+    </div><div><p class="muted ap-cus"><b>Customise</b></p>
     ${row('cc-acc', 'Buttons and highlights', 'cAcc', '--accent')}
     <div class="cc-row"><span>Background colours</span>${stops.length ? '<button class="btn small ghost" data-act="bg-clear">Reset</button>' : ''}</div>
     <div class="cc-stops">${stops.length ? stops.map((c, i) => `<span class="stop"><input type="color" data-stop="${i}" value="${c}" aria-label="Background colour ${i + 1}">${stops.length > 1 ? `<button data-act="bg-rm" data-i="${i}" aria-label="Remove colour">×</button>` : ''}</span>`).join('') : `<span class="muted" style="font-size:.88rem">Using the scheme's background.</span>`}${stops.length < 4 ? '<button class="btn small" data-act="bg-add">+ Add colour</button>' : ''}</div>
@@ -1035,7 +1037,7 @@ function appearanceCard() {
     <div class="cc-row"><span>Glass transparency</span><input type="range" id="cc-glass" min="0" max="100" step="5" value="${S.settings.glass || 0}"><b id="cc-glass-v">${S.settings.glass || 0}%</b></div>
     <p class="muted" style="margin:6px 0 0;font-size:.82rem">0 = solid, 50 = frosted glass, 100 = clear glass (no blur). Looks best with a background image.</p>
     <p class="muted" style="margin:10px 0 0;font-size:.82rem">Colours and image are saved on this device only. The image is not part of the backup or sync.</p>
-    <button class="btn small ghost" style="margin-top:8px" data-act="cc-reset" data-k="all">Reset to Mint</button></div>`;
+    <button class="btn small ghost" style="margin-top:8px" data-act="cc-reset" data-k="all">Reset to Mint</button></div></div></div>`;
 }
 
 // ---------- routing and render
